@@ -40,6 +40,27 @@ const digitalCardSchema = new Schema(
       type: String,
       default: null,
     },
+
+    // ---- Tier inactivity (see tierActivity.ts) ----
+    // Lifetime points held back when the card was downgraded for inactivity.
+    // They are added back to lifeTimeEarnPoints on the customer's next
+    // completed purchase.
+    lockedLifetimePoints: {
+      type: Number,
+      default: 0,
+    },
+
+    // Time of the last COMPLETED purchase. Missing on cards created before
+    // this field existed; the downgrade job backfills it from Sell history.
+    lastPurchaseAt: {
+      type: Date,
+    },
+
+    // Last time the inactivity job dropped this card a tier, so a card drops
+    // at most one tier per inactivity period.
+    tierDowngradedAt: {
+      type: Date,
+    },
   },
   { timestamps: true }
 );
@@ -102,6 +123,9 @@ digitalCardSchema.index({
   userId: 1,
   createdAt: -1,
 });
+
+// 4. Daily tier-inactivity job looks cards up by last purchase time
+digitalCardSchema.index({ lastPurchaseAt: 1 });
 
 // ======================================================
 // Promotion Indexes
