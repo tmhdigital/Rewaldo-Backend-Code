@@ -22,7 +22,11 @@ router.get("/active-packages", PackageController.getActivePackages);
 
 router.route("/:id")
     .get(auth(), PackageController.getSinglePackage)
-    .patch(auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN), PackageController.updatePackage)
+    .patch(
+        auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
+        validateRequest(PackageValidation.updatePackageZodSchema),
+        PackageController.updatePackage
+    )
     .delete(auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN), PackageController.deletePackage);
 router.patch(
     "/toggle/:id",

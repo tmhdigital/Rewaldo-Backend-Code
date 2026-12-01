@@ -13,6 +13,10 @@ import { User } from "../../user/user.model";
 
 import mongoose from "mongoose";
 import { DigitalCard, DigitalCardPromotion } from "../../customer/digitalCard/digitalCard.model";
+import {
+  applyCompletedPurchase,
+  effectiveLifetimePoints,
+} from "../../customer/digitalCard/tierActivity";
 import ApiError from "../../../../errors/ApiErrors";
 import { StatusCodes } from "http-status-codes";
 
@@ -130,9 +134,11 @@ const checkout = async (
     // ===============================
     // ⭐ Tier
     // ===============================
+    // Includes points locked by an inactivity downgrade: this purchase
+    // unlocks them, so it already earns at the restored tier's rate.
     const userTier = await TierService.getBestTierForPoints(
       merchantId,
-      digitalCard.lifeTimeEarnPoints || 0
+      effectiveLifetimePoints(digitalCard)
     );
 
     const accumulationPercentage = userTier?.accumulationRule || 0;
@@ -184,8 +190,9 @@ const checkout = async (
       digitalCard.availablePoints =
         digitalCard.availablePoints - pointRedeemed + pointsEarned;
 
-      digitalCard.lifeTimeEarnPoints =
-        (digitalCard.lifeTimeEarnPoints || 0) + pointsEarned;
+      const hadLockedPoints = (digitalCard.lockedLifetimePoints || 0) > 0;
+      applyCompletedPurchase(digitalCard, pointsEarned);
+      if (hadLockedPoints && userTier) digitalCard.tier = userTier.name;
 
       for (const promoId of promotionIds) {
         await DigitalCardPromotion.updateOne(
@@ -604,12 +611,16 @@ const earned = Number(
     ((digitalCard.availablePoints || 0) - redeemed + earned).toFixed(4)
   );
 
-  digitalCard.lifeTimeEarnPoints = Number(
-    ((digitalCard.lifeTimeEarnPoints || 0) + earned).toFixed(4)
-  );
-
-  if (digitalCard.lifeTimeEarnPoints < 0) {
-    digitalCard.lifeTimeEarnPoints = 0;
+  // Unlocks points held back by an inactivity downgrade, adds the points
+  // earned and records the purchase time (never goes below 0).
+  const hadLockedPoints = (digitalCard.lockedLifetimePoints || 0) > 0;
+  applyCompletedPurchase(digitalCard, earned);
+  if (hadLockedPoints) {
+    const restoredTier = await TierService.getBestTierForPoints(
+      digitalCard.merchantId.toString(),
+      digitalCard.lifeTimeEarnPoints || 0
+    );
+    if (restoredTier) digitalCard.tier = restoredTier.name;
   }
 
   await digitalCard.save();

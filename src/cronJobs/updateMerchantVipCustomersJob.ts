@@ -1,61 +1,123 @@
-import { subMinutes } from "date-fns";
+import { subMonths } from "date-fns";
 import { DigitalCard } from "../app/modules/customer/digitalCard/digitalCard.model";
+import { TIER_INACTIVITY_MONTHS } from "../app/modules/customer/digitalCard/tierActivity";
+import { Sell } from "../app/modules/merchant/merchantSellManagement/merchantSellManagement.model";
 import { Tier } from "../app/modules/merchant/point&TierSystem/tier.model";
 import { logger } from "../shared/logger";
 
+/**
+ * Daily job: drop one tier for cards with no completed purchase in the last
+ * TIER_INACTIVITY_MONTHS.
+ *
+ * - At most one tier per inactivity period (tracked by tierDowngradedAt).
+ * - Points are not deleted: lifetime points above the lower tier's threshold
+ *   move to lockedLifetimePoints and come back on the next purchase
+ *   (see tierActivity.ts). availablePoints are never touched.
+ * - Cards created before lastPurchaseAt existed are backfilled from their
+ *   latest completed sale; with no sale at all, inactivity counts from the
+ *   card's creation date.
+ */
 export const downgradeInactiveTiers = async () => {
-  try {
-    const oneMinuteAgo = subMinutes(new Date(), 1);
-    // Find inactive cards
-    const inactiveCards = await DigitalCard.find({
-      updatedAt: { $lt: oneMinuteAgo },
-    });
+  const now = new Date();
+  const cutoff = subMonths(now, TIER_INACTIVITY_MONTHS);
+  const tiersByMerchant = new Map<string, any[]>();
+  let downgraded = 0;
 
-    if (!inactiveCards.length) {
-      return;
-    }
-  
-    for (const card of inactiveCards) {
-      // Fetch merchant tiers
-      const merchantTiers = await Tier.find({
-        admin: card.merchantId,
-        isActive: true,
-      })
+  const getMerchantTiers = async (merchantId: string) => {
+    if (!tiersByMerchant.has(merchantId)) {
+      const tiers = await Tier.find({ admin: merchantId, isActive: true })
         .sort({ pointsThreshold: 1 })
         .lean();
+      tiersByMerchant.set(merchantId, tiers);
+    }
+    return tiersByMerchant.get(merchantId)!;
+  };
 
-      if (!merchantTiers.length) {
-        continue;
-      }
+  const cursor = DigitalCard.find({
+    lifeTimeEarnPoints: { $gt: 0 },
+    $and: [
+      {
+        $or: [
+          { lastPurchaseAt: { $lt: cutoff } },
+          // `null` also matches cards where the field does not exist yet.
+          { lastPurchaseAt: null, createdAt: { $lt: cutoff } },
+        ],
+      },
+      {
+        $or: [{ tierDowngradedAt: null }, { tierDowngradedAt: { $lt: cutoff } }],
+      },
+    ],
+  })
+    .select("userId merchantId lifeTimeEarnPoints lockedLifetimePoints lastPurchaseAt")
+    .lean()
+    .cursor();
 
-      // Find current tier
-      let currentTierIndex = 0;
+  for await (const card of cursor) {
+    try {
+      let lastPurchaseAt: Date | null = card.lastPurchaseAt ?? null;
 
-      for (let i = 0; i < merchantTiers.length; i++) {
-        if (card.lifeTimeEarnPoints >= merchantTiers[i].pointsThreshold) {
-          currentTierIndex = i;
-        } else {
-          break;
+      // Old card: find its real last purchase once and store it.
+      if (!lastPurchaseAt) {
+        const lastSale = await Sell.findOne({
+          userId: card.userId,
+          merchantId: card.merchantId,
+          status: "completed",
+        })
+          .sort({ createdAt: -1 })
+          .select("createdAt")
+          .lean();
+
+        if (lastSale?.createdAt) {
+          lastPurchaseAt = lastSale.createdAt;
+          await DigitalCard.updateOne(
+            { _id: card._id, lastPurchaseAt: null },
+            { $set: { lastPurchaseAt } },
+            { timestamps: false }
+          );
+          if (lastPurchaseAt >= cutoff) continue; // still active
         }
       }
 
+      const tiers = await getMerchantTiers(card.merchantId.toString());
+      if (!tiers.length) continue;
 
-      // Already lowest tier
-      if (currentTierIndex === 0) {
-        continue;
+      const points = card.lifeTimeEarnPoints || 0;
+      let currentIndex = -1;
+      for (let i = 0; i < tiers.length; i++) {
+        if (points >= tiers[i].pointsThreshold) currentIndex = i;
+        else break;
       }
 
-      // Downgrade
-      const lowerTier = merchantTiers[currentTierIndex - 1];
+      // Not in a tier above the lowest one: nothing to drop.
+      if (currentIndex <= 0) continue;
 
-      // Update card
-      card.lifeTimeEarnPoints = lowerTier.pointsThreshold;
-      card.tier = lowerTier.name;
+      const lowerTier = tiers[currentIndex - 1];
+      const lockedNow = Number((points - lowerTier.pointsThreshold).toFixed(4));
 
-      await card.save();
+      // Only apply if the card has not changed since it was read
+      // (e.g. a purchase completed meanwhile). `lastPurchaseAt` is the value
+      // after any backfill above, so a backfilled card drops on this run.
+      const result = await DigitalCard.updateOne(
+        {
+          _id: card._id,
+          lifeTimeEarnPoints: card.lifeTimeEarnPoints,
+          lastPurchaseAt,
+        },
+        {
+          $set: {
+            lifeTimeEarnPoints: lowerTier.pointsThreshold,
+            tier: lowerTier.name,
+            tierDowngradedAt: now,
+          },
+          $inc: { lockedLifetimePoints: lockedNow },
+        }
+      );
+
+      if (result.modifiedCount) downgraded++;
+    } catch (err) {
+      logger.error(`[TierDowngrade] Failed for card ${card._id}`, err);
     }
-  } catch (err) {
-
-    logger.error("Something failed", err);
   }
+
+  logger.info(`[TierDowngrade] ${downgraded} card(s) dropped one tier for inactivity`);
 };
