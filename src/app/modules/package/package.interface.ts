@@ -1,10 +1,11 @@
 import { Model, Types } from "mongoose";
+import { PackageDuration } from "./package.constant";
 
 export type IPackage = {
     title: string;
     description: string;
     price: number;
-    duration: '1 month' | '4 months' | '8 months' | '1 year';
+    duration: PackageDuration;
     paymentType: 'Monthly' | 'Yearly';
     isFreeTrial?: boolean;
     features: string[];
