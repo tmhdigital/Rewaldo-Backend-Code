@@ -284,6 +284,25 @@ const updateMerchant = async (id: string, payload: Record<string, unknown>) => {
   // Website / social link: wahi rule jo merchant ke apne profile par hai.
   applyWebsiteToPayload(payload, { allowEmpty: true });
 
+  // Display address: same rule as merchant profile (trimmed, max 40).
+  // Optional for admin edits; blank/whitespace value is ignored (existing value stays).
+  if (payload.displayAddress !== undefined) {
+    if (payload.displayAddress !== null && typeof payload.displayAddress !== "string") {
+      throw new ApiError(StatusCodes.BAD_REQUEST, "Display address must be a string");
+    }
+    const displayAddress = String(payload.displayAddress ?? "").trim();
+    if (!displayAddress) {
+      delete payload.displayAddress;
+    } else if (displayAddress.length > 40) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        "Display address must not exceed 40 characters"
+      );
+    } else {
+      payload.displayAddress = displayAddress;
+    }
+  }
+
   const merchant = await User.findByIdAndUpdate(id, payload, {
     new: true,
     runValidators: true,

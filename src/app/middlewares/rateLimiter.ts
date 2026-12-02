@@ -13,6 +13,17 @@ const store =
       })
     : undefined;
 
+// Same Redis store as above, but with its own key prefix and checked at call
+// time. Call it AFTER Redis has connected (e.g. lazily on first request);
+// returns undefined (in-memory fallback) when Redis isn't ready.
+export const createRedisStore = (prefix: string) =>
+  process.env.REDIS_URL && pubClient.isReady
+    ? new RedisStore({
+        sendCommand: (...args: string[]) => (pubClient as any).sendCommand(args),
+        prefix,
+      })
+    : undefined;
+
 // General API limiter — generous, meant to catch abuse/storms, not normal use.
 export const apiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute

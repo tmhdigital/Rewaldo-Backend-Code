@@ -2,6 +2,8 @@ import { StatusCodes } from "http-status-codes";
 import { Types } from "mongoose";
 import ApiError from "../../../errors/ApiErrors";
 import { AppFeedback } from "./appFeedback.model";
+import { buildCreatedAtRange } from "./appFeedback.utils";
+import { cacheDel, cacheGet, cacheSet } from "../../../utils/cache.util";
 import {
   FEEDBACK_CATEGORY,
   FEEDBACK_PLATFORM,
@@ -16,11 +18,52 @@ type CreatePayload = Pick<
 
 const USER_FIELDS = "firstName lastName email phone";
 
+type FeedbackSummary = {
+  total: number;
+  averageRating: number;
+  newCount: number;
+  bugCount: number;
+};
+
+// Summary cards are over ALL feedback; cached briefly so every list request
+// doesn't scan the whole collection. Cleared on create / update.
+const SUMMARY_CACHE_KEY = "app-feedback:summary";
+const SUMMARY_CACHE_TTL = 60;
+
+const computeSummary = async (): Promise<FeedbackSummary> => {
+  const [total, newCount, bugCount, avgAgg] = await Promise.all([
+    AppFeedback.estimatedDocumentCount(),
+    AppFeedback.countDocuments({ status: FEEDBACK_STATUS.NEW }),
+    AppFeedback.countDocuments({ category: FEEDBACK_CATEGORY.BUG }),
+    AppFeedback.aggregate([
+      { $group: { _id: null, averageRating: { $avg: "$rating" } } },
+    ]),
+  ]);
+  const avg = avgAgg[0]?.averageRating;
+  return {
+    total,
+    averageRating: avg ? Number(avg.toFixed(1)) : 0,
+    newCount,
+    bugCount,
+  };
+};
+
+const getSummary = async (): Promise<FeedbackSummary> => {
+  // cache helpers never throw (they no-op / return null when Redis is down)
+  const cached = await cacheGet<FeedbackSummary>(SUMMARY_CACHE_KEY);
+  if (cached) return cached;
+  const summary = await computeSummary();
+  await cacheSet(SUMMARY_CACHE_KEY, summary, SUMMARY_CACHE_TTL);
+  return summary;
+};
+
 const createFeedback = async (userId: string, payload: CreatePayload) => {
-  return AppFeedback.create({
+  const created = await AppFeedback.create({
     ...payload,
     userId: new Types.ObjectId(userId),
   });
+  await cacheDel(SUMMARY_CACHE_KEY);
+  return created;
 };
 
 // Only whitelisted string values are used, so no Mongo operators can be injected.
@@ -57,14 +100,7 @@ const buildFilter = (query: Record<string, unknown>) => {
     filter.rating = rating;
   }
 
-  const from = str(query.from) ? new Date(query.from as string) : null;
-  const to = str(query.to) ? new Date(query.to as string) : null;
-  const range: Record<string, Date> = {};
-  if (from && !isNaN(from.getTime())) range.$gte = from;
-  if (to && !isNaN(to.getTime())) {
-    to.setHours(23, 59, 59, 999);
-    range.$lte = to;
-  }
+  const range = buildCreatedAtRange(str(query.from), str(query.to));
   if (Object.keys(range).length) filter.createdAt = range;
 
   return filter;
@@ -75,7 +111,7 @@ const getAllFeedback = async (query: Record<string, unknown>) => {
   const page = Math.max(Number(query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(query.limit) || 10, 1), 100);
 
-  const [feedback, total, summaryAgg] = await Promise.all([
+  const [feedback, total, summary] = await Promise.all([
     AppFeedback.find(filter)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
@@ -83,31 +119,8 @@ const getAllFeedback = async (query: Record<string, unknown>) => {
       .populate("userId", USER_FIELDS)
       .lean(),
     AppFeedback.countDocuments(filter),
-    // Summary cards are over ALL feedback, not the current filter.
-    AppFeedback.aggregate([
-      {
-        $group: {
-          _id: null,
-          total: { $sum: 1 },
-          averageRating: { $avg: "$rating" },
-          newCount: {
-            $sum: { $cond: [{ $eq: ["$status", FEEDBACK_STATUS.NEW] }, 1, 0] },
-          },
-          bugCount: {
-            $sum: { $cond: [{ $eq: ["$category", FEEDBACK_CATEGORY.BUG] }, 1, 0] },
-          },
-        },
-      },
-    ]),
+    getSummary(),
   ]);
-
-  const s = summaryAgg[0];
-  const summary = {
-    total: s?.total ?? 0,
-    averageRating: s?.averageRating ? Number(s.averageRating.toFixed(1)) : 0,
-    newCount: s?.newCount ?? 0,
-    bugCount: s?.bugCount ?? 0,
-  };
 
   return {
     data: { feedback, summary },
@@ -129,6 +142,7 @@ const updateFeedback = async (
   if (!updated) {
     throw new ApiError(StatusCodes.NOT_FOUND, "Feedback not found");
   }
+  await cacheDel(SUMMARY_CACHE_KEY);
   return updated;
 };
 
