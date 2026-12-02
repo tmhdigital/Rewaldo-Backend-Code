@@ -2,6 +2,7 @@ import {
   createAppFeedbackValidation,
   updateAppFeedbackValidation,
 } from "../app/modules/appFeedback/appFeedback.validation";
+import { buildCreatedAtRange } from "../app/modules/appFeedback/appFeedback.utils";
 
 const create = (body: Record<string, unknown>) =>
   createAppFeedbackValidation.safeParse({ body });
@@ -66,5 +67,28 @@ describe("App feedback validation", () => {
     expect(update({}).success).toBe(false);
     expect(update({ status: "deleted" }).success).toBe(false);
     expect(update({ status: "new" }, { id: "bad" }).success).toBe(false);
+  });
+});
+
+describe("App feedback date range filter", () => {
+  it("treats YYYY-MM-DD as whole UTC days", () => {
+    const range = buildCreatedAtRange("2026-03-01", "2026-03-05");
+    expect(range.$gte.toISOString()).toBe("2026-03-01T00:00:00.000Z");
+    expect(range.$lte.toISOString()).toBe("2026-03-05T23:59:59.999Z");
+  });
+
+  it("uses full timestamps as-is", () => {
+    const range = buildCreatedAtRange(
+      "2026-03-01T10:00:00.000Z",
+      "2026-03-05T12:30:00.000Z"
+    );
+    expect(range.$gte.toISOString()).toBe("2026-03-01T10:00:00.000Z");
+    expect(range.$lte.toISOString()).toBe("2026-03-05T12:30:00.000Z");
+  });
+
+  it("ignores missing or invalid dates", () => {
+    expect(buildCreatedAtRange(undefined, undefined)).toEqual({});
+    expect(buildCreatedAtRange("not-a-date", "2026-13-45")).toEqual({});
+    expect(Object.keys(buildCreatedAtRange("2026-03-01"))).toEqual(["$gte"]);
   });
 });
