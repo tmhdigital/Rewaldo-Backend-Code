@@ -12,6 +12,26 @@ import {
   WEBSITE_URL_MESSAGES,
 } from "../../../utils/websiteUrl";
 import { USER_ROLES } from "../../../enums/user";
+import { auditLog, auditReferral, auditSnapshot } from "../auditLog/audit.helper";
+import { User } from "./user.model";
+
+// Profile ke yeh fields badlen to audit log banta hai. fcmToken, location,
+// notification settings jaise chhote / baar baar wale updates log nahi hote.
+const PROFILE_AUDIT_FIELDS = [
+  "firstName",
+  "lastName",
+  "businessName",
+  "website",
+  "address",
+  "displayAddress",
+  "service",
+  "country",
+  "city",
+  "about",
+  "gender",
+  "profile",
+  "photo",
+];
 
 // SECURITY: signup par sirf yeh fields. Pehle poori body save hoti thi, is
 // liye koi bhi `verified: true`, `status`, `points` waghera bhej sakta tha.
@@ -122,6 +142,23 @@ const createUser = catchAsync(
 
     const data = await UserService.createUserToDB(userData);
 
+    const isMerchant = data.role === USER_ROLES.MERCHANT;
+    auditLog(req, {
+      action: isMerchant ? "MERCHANT_SIGNUP" : "CUSTOMER_SIGNUP",
+      actor: { userId: String(data._id), role: data.role, email: data.email },
+      target: { kind: "User", id: String(data._id) },
+      details: ({ actorName }) =>
+        `New ${isMerchant ? "merchant" : "customer"} registered: ${actorName}`,
+      metadata: {
+        email: data.email,
+        phone: data.phone,
+        city: data.city,
+        country: data.country,
+        signupMethod: "email",
+      },
+    });
+    if (userData.referredId) auditReferral(req, data._id, userData.referredId);
+
     const destination = data.email ? "email" : data.phone ? "phone" : "email or phone";
 
     sendResponse(res, {
@@ -228,10 +265,32 @@ const updateProfile = catchAsync(
     };
 
 
+    // Audit: sirf asal profile fields badal rahe hon to purani copy lo
+    const auditFields = PROFILE_AUDIT_FIELDS.filter(
+      (key) => (profileData as Record<string, unknown>)[key] !== undefined
+    );
+    const userId = (user as JwtPayload)?._id;
+    const before = auditFields.length
+      ? await auditSnapshot(User, userId, [...auditFields, "role"])
+      : null;
+
     const data = await UserService.updateProfileToDB(
       user as JwtPayload,
       profileData
     );
+
+    if (auditFields.length) {
+      const isMerchant = String((user as JwtPayload)?.role || "").includes("MERCHANT");
+      auditLog(req, {
+        action: isMerchant ? "BUSINESS_PROFILE_UPDATED" : "PROFILE_UPDATED",
+        target: { kind: "User", id: userId },
+        diff: { before, model: User, id: userId, fields: auditFields },
+        details: ({ actorName }) =>
+          isMerchant
+            ? `${actorName} updated business details`
+            : `${actorName} updated profile (${auditFields.join(", ")})`,
+      });
+    }
 
 
 

@@ -10,7 +10,10 @@ import { ITier } from "./tierAdmin.interface";
 import catchAsync from "../../../../shared/catchAsync";
 import sendResponse from "../../../../shared/sendResponse";
 import ApiError from "../../../../errors/ApiErrors";
-import { AuditService } from "../../auditLog/audit.service";
+import { auditLog, auditSnapshot } from "../../auditLog/audit.helper";
+import { Tier } from "./tierAdmin.model";
+
+const TIER_AUDIT_FIELDS = ["name", "pointsThreshold", "minTotalSpend", "accumulationRule", "redemptionRule", "reward", "isActive"];
 
 const createTier = catchAsync(async (req: Request, res: Response) => {
   const validatedBody = await createTierSchema.parseAsync({
@@ -32,11 +35,12 @@ const createTier = catchAsync(async (req: Request, res: Response) => {
   // -----------------------------
   // 3️⃣ Audit Log
   // -----------------------------
-  await AuditService.createLog(
-    (req.user as any)?._id,
-    "CREATE_TIER",
-    `Tier "${data.name}" created`
-  );
+  auditLog(req, {
+    action: "CREATE_TIER",
+    target: { kind: "AdminTier", id: String(data._id), name: data.name },
+    details: `Tier "${data.name}" created`,
+    metadata: { tier: data },
+  });
 
 
   sendResponse(res, {
@@ -60,14 +64,17 @@ const updateTier = catchAsync(async (req: Request, res: Response) => {
     ...(validatedBody.isActive !== undefined && { isActive: Boolean(validatedBody.isActive) }),
   };
 
+  const before = await auditSnapshot(Tier, req.params.id, TIER_AUDIT_FIELDS);
+
   const data = await TierService.updateTierToDB(req.params.id, payload);
   if (!data) throw new ApiError(StatusCodes.NOT_FOUND, "Tier not found");
 
-   await AuditService.createLog(
-    (req.user as any)?._id,
-    "UPDATE_TIER",
-    `Tier "${data.name}" updated`
-  );
+  auditLog(req, {
+    action: "UPDATE_TIER",
+    target: { kind: "AdminTier", id: req.params.id, name: data.name },
+    diff: { before, model: Tier, id: req.params.id, fields: TIER_AUDIT_FIELDS },
+    details: `Tier "${data.name}" updated`,
+  });
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,
@@ -110,11 +117,12 @@ const deleteTier = catchAsync(async (req: Request, res: Response) => {
     // -----------------------------
   // 1️⃣ Audit Log
   // -----------------------------
-  await AuditService.createLog(
-    (req.user as any)?._id,
-    "DELETE_TIER",
-    `Tier "${data.name}" deleted`
-  );
+  auditLog(req, {
+    action: "DELETE_TIER",
+    target: { kind: "AdminTier", id: req.params.id, name: data.name },
+    details: `Tier "${data.name}" deleted`,
+    metadata: { deletedRecord: data },
+  });
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,

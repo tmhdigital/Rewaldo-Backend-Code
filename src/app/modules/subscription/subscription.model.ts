@@ -1,5 +1,6 @@
 import { model, Schema } from "mongoose";
 import { ISubscription, SubscriptionModel } from "./subscription.interface";
+import { auditMembershipStarted } from "../auditLog/audit.membership";
 
 
 const subscriptionSchema = new Schema<ISubscription, SubscriptionModel>(
@@ -66,6 +67,18 @@ subscriptionSchema.index({ user: 1, status: 1 });
 
 // Cron job (EXPIRY CHECK - MOST IMPORTANT)
 subscriptionSchema.index({ status: 1, currentPeriodEnd: 1 });
+
+// Audit log: naya membership save hua (free, Stripe, KuickPay, sales rep sab
+// isi se guzarte hain). Save ke baad chalta hai aur kabhi throw nahi karta.
+subscriptionSchema.pre("save", function (next) {
+  this.$locals.auditIsNew = this.isNew;
+  next();
+});
+subscriptionSchema.post("save", function (doc) {
+  if (doc.$locals?.auditIsNew && doc.status === "active") {
+    auditMembershipStarted(doc as any);
+  }
+});
 
 
 

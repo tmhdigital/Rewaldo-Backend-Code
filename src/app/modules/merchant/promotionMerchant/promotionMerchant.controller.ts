@@ -10,6 +10,20 @@ import { JwtPayload } from "jsonwebtoken";
 import { sendNotification } from "../../../../helpers/notificationsHelper";
 import { NotificationType } from "../../notification/notification.model";
 import { getSingleFileUrl } from "../../../../shared/getFilePath";
+import { auditLog, auditSnapshot } from "../../auditLog/audit.helper";
+import { Promotion } from "./promotionMerchant.model";
+
+const PROMOTION_AUDIT_FIELDS = [
+  "name",
+  "discountPercentage",
+  "promotionType",
+  "customerSegment",
+  "startDate",
+  "endDate",
+  "availableDays",
+  "grossValue",
+  "image",
+];
 
 
 const normalizeStartDate = (date: string) => {
@@ -89,6 +103,20 @@ const createPromotion = catchAsync(async (req: Request, res: Response) => {
 
   const data = await PromotionService.createPromotionToDB(payload);
 
+  if (data) {
+    auditLog(req, {
+      action: "PROMOTION_CREATED",
+      target: { kind: "Promotion", id: String((data as any)._id), name: (data as any).name },
+      details: ({ actorName }) => `${actorName} created "${(data as any).name}"`,
+      metadata: {
+        discountPercentage: (data as any).discountPercentage,
+        startDate: (data as any).startDate,
+        endDate: (data as any).endDate,
+        customerSegment: (data as any).customerSegment,
+        image: (data as any).image,
+      },
+    });
+  }
 
 
   if (data) {
@@ -195,6 +223,8 @@ const updatePromotion = catchAsync(async (req: Request, res: Response) => {
     payload.image = updatedImageUrl;
   }
 
+  const before = await auditSnapshot(Promotion, req.params.id, PROMOTION_AUDIT_FIELDS);
+
   const data = await PromotionService.updatePromotionToDB(
     req.params.id,
     payload
@@ -203,6 +233,13 @@ const updatePromotion = catchAsync(async (req: Request, res: Response) => {
   if (!data) {
     throw new ApiError(StatusCodes.NOT_FOUND, "Promotion not found");
   }
+
+  auditLog(req, {
+    action: "PROMOTION_UPDATED",
+    target: { kind: "Promotion", id: req.params.id, name: (data as any).name },
+    diff: { before, model: Promotion, id: req.params.id, fields: PROMOTION_AUDIT_FIELDS },
+    details: `"${(data as any).name}" updated`,
+  });
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,
@@ -215,6 +252,13 @@ const updatePromotion = catchAsync(async (req: Request, res: Response) => {
 const deletePromotion = catchAsync(async (req: Request, res: Response) => {
   const data = await PromotionService.deletePromotionFromDB(req.params.id);
   if (!data) throw new ApiError(StatusCodes.NOT_FOUND, "Promotion not found");
+
+  auditLog(req, {
+    action: "PROMOTION_DELETED",
+    target: { kind: "Promotion", id: req.params.id, name: data.name },
+    details: `"${data.name}" deleted`,
+    metadata: { deletedRecord: data },
+  });
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,

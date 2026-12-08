@@ -4,6 +4,10 @@ import { StatusCodes } from "http-status-codes";
 import catchAsync from "../../../shared/catchAsync";
 import sendResponse from "../../../shared/sendResponse";
 import { UserService } from "./merchantUserManagement.service";
+import { auditLog, auditSnapshot, displayName } from "../auditLog/audit.helper";
+import { User } from "../user/user.model";
+
+const STAFF_AUDIT_FIELDS = ["firstName", "lastName", "email", "phone", "role", "pages", "status"];
 
 // ---------------- Create User ----------------
  const createUser = catchAsync(async (req: any, res: Response) => {
@@ -11,6 +15,15 @@ import { UserService } from "./merchantUserManagement.service";
     req.body,
     req.user
   );
+
+  const staff: any = data;
+  auditLog(req, {
+    action: "STAFF_ROLE_CREATED",
+    target: { kind: "User", id: String(staff?._id), name: displayName(staff) },
+    details: ({ actorName }) =>
+      `${actorName} added staff "${displayName(staff)}"${staff?.role ? ` (${staff.role})` : ""}`,
+    metadata: { role: staff?.role, email: staff?.email },
+  });
 
   sendResponse(res, {
     success: true,
@@ -52,7 +65,19 @@ const getSingleUser = catchAsync(async (req: any, res: Response) => {
 
 // ---------------- Update User ----------------
 const updateUser = catchAsync(async (req: any, res: Response) => {
+  const before = await auditSnapshot(User, req.params.id, STAFF_AUDIT_FIELDS);
+
   const data = await UserService.updateUser(req.params.id, req.body, req.user);
+
+  auditLog(req, {
+    action: "STAFF_ROLE_UPDATED",
+    target: { kind: "User", id: req.params.id, name: displayName(before) },
+    diff: { before, model: User, id: req.params.id, fields: STAFF_AUDIT_FIELDS },
+    details: ({ after }) =>
+      before?.role && after?.role && before.role !== after.role
+        ? `Staff "${displayName(after)}" role changed: ${before.role} to ${after.role}`
+        : `Staff "${displayName(after || before)}" updated`,
+  });
 
   sendResponse(res, {
     success: true,

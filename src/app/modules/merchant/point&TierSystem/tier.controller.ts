@@ -8,7 +8,10 @@ import { ITier } from "./tier.interface";
 import catchAsync from "../../../../shared/catchAsync";
 import sendResponse from "../../../../shared/sendResponse";
 import ApiError from "../../../../errors/ApiErrors";
-import { AuditService } from "../../auditLog/audit.service";
+import { auditLog, auditSnapshot } from "../../auditLog/audit.helper";
+import { Tier } from "./tier.model";
+
+const TIER_AUDIT_FIELDS = ["name", "pointsThreshold", "minTotalSpend", "accumulationRule", "redemptionRule", "reward", "isActive"];
 import { sendNotification,  } from "../../../../helpers/notificationsHelper";
 import { NotificationType } from "../../notification/notification.model";
 
@@ -102,11 +105,12 @@ const createTier = catchAsync(async (req: Request, res: Response) => {
   // -----------------------------
   // 3️⃣ Audit Log
   // -----------------------------
-  await AuditService.createLog(
-    user._id,
-    "CREATE_TIER",
-    `Tier "${data.name}" created`
-  );
+  auditLog(req, {
+    action: "CREATE_TIER",
+    target: { kind: "Tier", id: String(data._id), name: data.name },
+    details: `Tier "${data.name}" created`,
+    metadata: { tier: data },
+  });
 
 
   // -----------------------------
@@ -184,6 +188,8 @@ const updateTier = catchAsync(async (req: Request, res: Response) => {
   // -----------------------------
   // 3️⃣ Update Tier in DB
   // -----------------------------
+  const before = await auditSnapshot(Tier, req.params.id, TIER_AUDIT_FIELDS);
+
   const data = await TierService.updateTierToDB(req.params.id, payload);
   if (!data) throw new ApiError(StatusCodes.NOT_FOUND, "Tier not found");
 
@@ -191,11 +197,12 @@ const updateTier = catchAsync(async (req: Request, res: Response) => {
   // -----------------------------
   // 4️⃣ Audit Log
   // -----------------------------
-  await AuditService.createLog(
-    user._id,
-    "UPDATE_TIER",
-    `Tier "${data.name}" updated`
-  );
+  auditLog(req, {
+    action: "UPDATE_TIER",
+    target: { kind: "Tier", id: req.params.id, name: data.name },
+    diff: { before, model: Tier, id: req.params.id, fields: TIER_AUDIT_FIELDS },
+    details: `Tier "${data.name}" updated`,
+  });
 
 
   // -----------------------------
@@ -268,11 +275,12 @@ const deleteTier = catchAsync(async (req: Request, res: Response) => {
   if (!data) throw new ApiError(StatusCodes.NOT_FOUND, "Tier not found");
 
     // ✅ Audit Log creation
-  await AuditService.createLog(
-    (req.user as any)?._id,           // userId
-    "DELETE_TIER",                    // actionType
-    `Tier "${data.name}" deleted`    // details
-  );
+  auditLog(req, {
+    action: "DELETE_TIER",
+    target: { kind: "Tier", id: req.params.id, name: data.name },
+    details: `Tier "${data.name}" deleted`,
+    metadata: { deletedRecord: data },
+  });
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,

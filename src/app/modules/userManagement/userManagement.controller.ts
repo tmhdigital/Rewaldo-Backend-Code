@@ -3,7 +3,12 @@ import { StatusCodes } from "http-status-codes";
 import catchAsync from "../../../shared/catchAsync";
 import sendResponse from "../../../shared/sendResponse";
 import { UserService } from "./userManagement.service";
-import { AuditService } from "../auditLog/audit.service";
+import { auditLog, auditSnapshot, displayName } from "../auditLog/audit.helper";
+import { User } from "../user/user.model";
+
+const PERSON_FIELDS = ["firstName", "lastName", "businessName", "email", "role"];
+const diffFields = (payload: Record<string, unknown>) =>
+  Object.keys(payload || {}).filter((k) => !["password", "confirmPassword", "data"].includes(k));
 
 import ApiError from "../../../errors/ApiErrors";
 
@@ -15,11 +20,18 @@ const createUser = catchAsync(async (req: any, res: any) => {
 
   const data = await UserService.createUserToDB(req.body, creator);
 
-  await AuditService.createLog(
-    creator.email,
-    "CREATE_USER",
-    `User created: ${data.email} by ${creator.email}`
-  );
+  // Merchant apne staff banata hai (/merchantrole), admin naye admin users
+  const byMerchant = String(creator?.role || "").includes("MERCHANT");
+  const created: any = data;
+  auditLog(req, {
+    action: byMerchant ? "STAFF_ROLE_CREATED" : "ADMIN_CREATED",
+    target: { kind: "User", id: String(created?._id), name: displayName(created) },
+    details: ({ actorName }) =>
+      byMerchant
+        ? `${actorName} added staff "${displayName(created)}" (${created?.role})`
+        : `${actorName} created admin "${displayName(created)}" (${created?.role})`,
+    metadata: { role: created?.role, email: created?.email },
+  });
 
   sendResponse(res, {
     success: true,
@@ -36,11 +48,12 @@ const createMerchant = catchAsync(async (req: any, res: any) => {
   const data = await UserService.createMerchantToDB(req.body, creator);
 
   // Audit log
-  await AuditService.createLog(
-    req.user?.email || "Unknown",
-    "CREATE_MERCHANT",
-    `Created merchant: ${data.email}, business: ${data.businessName}`
-  );
+  auditLog(req, {
+    action: "MERCHANT_CREATED",
+    target: { kind: "User", id: String((data as any)?._id), name: data.businessName },
+    details: ({ actorName }) => `${actorName} created merchant "${data.businessName}"`,
+    metadata: { email: data.email, businessName: data.businessName },
+  });
 
   sendResponse(res, {
     success: true,
@@ -82,17 +95,24 @@ const getSingleUser = catchAsync(async (req: Request, res: Response) => {
 
 // update user
 const updateUser = catchAsync(async (req: any, res: Response) => {
+  const fields = diffFields(req.body);
+  const before = await auditSnapshot(User, req.params.id, [...fields, ...PERSON_FIELDS]);
+
   const data = await UserService.updateUserToDB(req.params.id, req.body);
 
   if (!data) {
     throw new ApiError(StatusCodes.NOT_FOUND, "User not found");
   }
-  // Audit log
-  await AuditService.createLog(
-    req.user?.email || "Unknown", // যিনি update করেছে
-    "UPDATE_USER",
-    `Updated user: ${data.email}`
-  );
+
+  const roleChanged = req.body?.role !== undefined && before?.role !== req.body.role;
+  auditLog(req, {
+    action: roleChanged ? "ADMIN_ROLE_CHANGED" : "ADMIN_UPDATED",
+    target: { kind: "User", id: req.params.id, name: displayName(before) },
+    diff: { before, model: User, id: req.params.id, fields },
+    details: roleChanged
+      ? `${displayName(before)}'s role: ${before?.role ?? "-"} to ${req.body.role}`
+      : `Admin "${displayName(before)}" updated`,
+  });
 
   sendResponse(res, {
     success: true,
@@ -105,14 +125,16 @@ const updateUser = catchAsync(async (req: any, res: Response) => {
 
 // delete user
 const deleteUser = catchAsync(async (req: any, res: any) => {
+  const deletedRecord = await auditSnapshot(User, req.params.id);
+
   const data = await UserService.deleteUserFromDB(req.params.id);
 
-  // Audit log
-  await AuditService.createLog(
-    req.user?.email || "Unknown",
-    "DELETE_USER",
-    `Deleted user: ${req.params.id}`
-  );
+  auditLog(req, {
+    action: "ADMIN_DELETED",
+    target: { kind: "User", id: req.params.id, name: displayName(deletedRecord) },
+    details: `Admin "${displayName(deletedRecord) || req.params.id}" deleted`,
+    metadata: { deletedRecord },
+  });
 
   sendResponse(res, {
     success: true,
@@ -125,14 +147,16 @@ const deleteUser = catchAsync(async (req: any, res: any) => {
 
 // toggle user status
 const toggleUserStatus = catchAsync(async (req: any, res: any) => {
+  const before = await auditSnapshot(User, req.params.id, [...PERSON_FIELDS, "status"]);
+
   const data = await UserService.toggleUserStatusFromDB(req.params.id);
 
-  // Audit log
-  await AuditService.createLog(
-    req.user?.email || "Unknown", // action নেয়া user
-    "TOGGLE_USER_STATUS",
-    `Toggled status for user: ${data.email}, new status: ${data.status}`
-  );
+  auditLog(req, {
+    action: "ADMIN_STATUS_CHANGED",
+    target: { kind: "User", id: req.params.id, name: displayName(before) },
+    diff: { before, after: { status: data.status }, fields: ["status"] },
+    details: `${displayName(before) || data.email}: status ${before?.status ?? "-"} to ${data.status}`,
+  });
 
   sendResponse(res, {
     success: true,
@@ -165,10 +189,20 @@ const getSingleMerchant = catchAsync(async (req, res) => {
 });
 
 const updateMerchant = catchAsync(async (req, res) => {
+  const fields = diffFields(req.body);
+  const before = await auditSnapshot(User, req.params.id, [...fields, ...PERSON_FIELDS]);
+
   const data = await UserService.updateMerchant(
     req.params.id,
     req.body
   );
+
+  auditLog(req, {
+    action: "MERCHANT_UPDATED",
+    target: { kind: "User", id: req.params.id, name: displayName(before) },
+    diff: { before, model: User, id: req.params.id, fields },
+    details: `Admin updated ${displayName(before) || "merchant"} details`,
+  });
   sendResponse(res, {
     statusCode: StatusCodes.OK,
     success: true,
@@ -187,7 +221,17 @@ const deleteMerchant = catchAsync(async (req, res) => {
 });
 
 const toggleMerchantStatus = catchAsync(async (req, res) => {
+  const before = await auditSnapshot(User, req.params.id, [...PERSON_FIELDS, "status"]);
+
   const data = await UserService.toggleMerchantStatus(req.params.id);
+
+  auditLog(req, {
+    action: "MERCHANT_STATUS_CHANGED",
+    target: { kind: "User", id: req.params.id, name: displayName(before) },
+    diff: { before, model: User, id: req.params.id, fields: ["status"] },
+    details: ({ after }) =>
+      `${displayName(before) || "Merchant"}: status ${before?.status ?? "-"} to ${after?.status ?? "-"}`,
+  });
   sendResponse(res, {
     statusCode: StatusCodes.OK,
     success: true,

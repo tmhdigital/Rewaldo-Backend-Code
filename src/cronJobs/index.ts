@@ -19,6 +19,7 @@ import { updateMerchantVipCustomersJob } from "./vipCustomer";
 import { downgradeInactiveTiers } from "./updateMerchantVipCustomersJob";
 import { expireSubscriptionsJob } from "./expiredSubscription";
 import { expireReminderSubscriptionsJob } from "./expiredReminderSubscription";
+import { expireSessionsJob } from "./expireSessions";
 
 export const cronTasks: cron.ScheduledTask[] = [];
 
@@ -82,6 +83,18 @@ export const startCronJobs = () => {
       }
     });
     cronTasks.push(reminderTask);
+
+    // 🔹 Inactive login sessions ko "expired" mark karo (sirf DB record)
+    const sessionTask = cron.schedule("35 8 * * *", async () => {
+      try {
+        logger.info("[CRON] Session expire job started");
+        await expireSessionsJob();
+        logger.info("[CRON] Session expire job finished");
+      } catch (error) {
+        logger.error("[CRON] Session expire job failed", error);
+      }
+    });
+    cronTasks.push(sessionTask);
     // ⚠️ Keep whatever other cron.schedule(...) calls you already had here,
     //    inside this same guarded block. (Times above are placeholders that
     //    match your original file — do not change them unless you intend to.)
