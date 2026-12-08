@@ -13,6 +13,7 @@ export enum SESSION_END_REASON {
   LOGOUT = "logout",
   NEW_LOGIN = "new_login", // app ek waqt mein ek hi device par login rakhti hai
   EXPIRED = "expired", // lambe arse tak koi activity nahi
+  ACCOUNT_DELETED = "account_deleted",
 }
 
 export interface IUserSession {
@@ -23,6 +24,7 @@ export interface IUserSession {
   platform?: string;
   device?: string;
   ip?: string;
+  forwardedFor?: string;
   userAgent?: string;
   appVersion?: string;
   deviceId?: string;
@@ -43,6 +45,7 @@ const userSessionSchema = new Schema<IUserSession>(
     platform: { type: String },
     device: { type: String },
     ip: { type: String },
+    forwardedFor: { type: String },
     userAgent: { type: String },
     appVersion: { type: String },
     deviceId: { type: String },

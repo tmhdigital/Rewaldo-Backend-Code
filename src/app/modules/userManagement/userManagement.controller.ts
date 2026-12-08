@@ -5,6 +5,7 @@ import sendResponse from "../../../shared/sendResponse";
 import { UserService } from "./userManagement.service";
 import { auditLog, auditSnapshot, displayName } from "../auditLog/audit.helper";
 import { User } from "../user/user.model";
+import { endSessionsForUser } from "../auditLog/userSession.service";
 
 const PERSON_FIELDS = ["firstName", "lastName", "businessName", "email", "role"];
 const diffFields = (payload: Record<string, unknown>) =>
@@ -104,7 +105,9 @@ const updateUser = catchAsync(async (req: any, res: Response) => {
     throw new ApiError(StatusCodes.NOT_FOUND, "User not found");
   }
 
-  const roleChanged = req.body?.role !== undefined && before?.role !== req.body.role;
+  // Purani copy mili ho tabhi role change keh sakte hain
+  const roleChanged =
+    Boolean(before) && req.body?.role !== undefined && before?.role !== req.body.role;
   auditLog(req, {
     action: roleChanged ? "ADMIN_ROLE_CHANGED" : "ADMIN_UPDATED",
     target: { kind: "User", id: req.params.id, name: displayName(before) },
@@ -135,6 +138,7 @@ const deleteUser = catchAsync(async (req: any, res: any) => {
     details: `Admin "${displayName(deletedRecord) || req.params.id}" deleted`,
     metadata: { deletedRecord },
   });
+  endSessionsForUser(req.params.id);
 
   sendResponse(res, {
     success: true,
@@ -201,7 +205,7 @@ const updateMerchant = catchAsync(async (req, res) => {
     action: "MERCHANT_UPDATED",
     target: { kind: "User", id: req.params.id, name: displayName(before) },
     diff: { before, model: User, id: req.params.id, fields },
-    details: `Admin updated ${displayName(before) || "merchant"} details`,
+    details: ({ actorName }) => `${actorName} updated ${displayName(before) || "merchant"} details`,
   });
   sendResponse(res, {
     statusCode: StatusCodes.OK,

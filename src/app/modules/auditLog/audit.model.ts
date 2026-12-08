@@ -36,6 +36,7 @@ export interface IAuditLog {
     platform?: string; // Web / Android / iOS / App / System
     device?: string; // "Web, Chrome" / "Android"
     ip?: string; // sirf DB
+    forwardedFor?: string; // sirf DB: X-Forwarded-For header jaisa aaya
     userAgent?: string; // sirf DB
     appVersion?: string; // sirf DB
     deviceId?: string; // sirf DB
@@ -86,6 +87,7 @@ const auditLogSchema = new Schema<IAuditLog>(
       platform: { type: String },
       device: { type: String },
       ip: { type: String },
+      forwardedFor: { type: String },
       userAgent: { type: String },
       appVersion: { type: String },
       deviceId: { type: String },

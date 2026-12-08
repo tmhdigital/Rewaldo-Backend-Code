@@ -161,8 +161,10 @@ const normalizePlatform = (value?: string): string | undefined => {
 
 const buildRequestContext = (req: Request, sessionHash?: string): RequestContext => {
   const ua = header(req, "user-agent") || "";
-  const forwarded = header(req, "x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || req.ip || req.socket?.remoteAddress || undefined;
+  // req.ip asal connection ka IP hai. X-Forwarded-For client khud bhi bhej
+  // sakta hai, is liye alag field mein rakha (sirf DB).
+  const ip = req.ip || req.socket?.remoteAddress || undefined;
+  const forwardedFor = header(req, "x-forwarded-for");
 
   let platform = normalizePlatform(header(req, "x-platform"));
   const browser = detectBrowser(ua);
@@ -184,18 +186,21 @@ const buildRequestContext = (req: Request, sessionHash?: string): RequestContext
     platform,
     device,
     ip,
+    forwardedFor,
     userAgent: ua ? ua.slice(0, 300) : undefined,
     appVersion: header(req, "x-app-version"),
     deviceId: header(req, "x-device-id"),
-    sessionId: sessionHash || sessionHashFromToken(header(req, "authorization")),
+    // Poora header: JWT ~290 characters ka hota hai, header() 200 par kaat deta
+    sessionId: sessionHash || sessionHashFromToken(req.headers.authorization),
     requestId: req.requestId,
   };
 };
 
 /** Session record ke liye device ki info (session / request id ke baghair). */
 export const auditDeviceContext = (req: Request) => {
-  const { platform, device, ip, userAgent, appVersion, deviceId } = buildRequestContext(req);
-  return { platform, device, ip, userAgent, appVersion, deviceId };
+  const { platform, device, ip, forwardedFor, userAgent, appVersion, deviceId } =
+    buildRequestContext(req);
+  return { platform, device, ip, forwardedFor, userAgent, appVersion, deviceId };
 };
 
 const resolveActor = (req: Request | null | undefined, actor?: AuditActor | "system"): AuditActor => {
@@ -256,7 +261,9 @@ export const buildChanges = (
   after?: AnyRecord | null,
   fields?: string[]
 ): IAuditChange[] => {
-  if (!before && !after) return [];
+  // Purani copy na mili to kya badla ye maloom nahi: khali chhodo, warna har
+  // field "badla hua" lagta.
+  if (!before) return [];
   const keys =
     fields ??
     Array.from(new Set([...Object.keys(before || {}), ...Object.keys(after || {})]));

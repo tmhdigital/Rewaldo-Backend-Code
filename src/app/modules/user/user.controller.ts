@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import { UserService } from "./user.service";
-import { CreateUserPayload } from "./user.interface";
+import { CreateUserPayload, IUser } from "./user.interface";
 import catchAsync from "../../../shared/catchAsync";
 import sendResponse from "../../../shared/sendResponse";
 import ApiError from "../../../errors/ApiErrors";
@@ -142,8 +142,15 @@ const createUser = catchAsync(
 
     const data = await UserService.createUserToDB(userData);
 
+    // Bina verify kiye dobara signup purana record update karta hai: wo naya
+    // signup nahi. Naye record mein createdAt aur updatedAt barabar hote hain.
+    const created = data as IUser & { createdAt?: Date; updatedAt?: Date };
+    const isNewSignup =
+      !created.createdAt ||
+      !created.updatedAt ||
+      new Date(created.createdAt).getTime() === new Date(created.updatedAt).getTime();
     const isMerchant = data.role === USER_ROLES.MERCHANT;
-    auditLog(req, {
+    if (isNewSignup) auditLog(req, {
       action: isMerchant ? "MERCHANT_SIGNUP" : "CUSTOMER_SIGNUP",
       actor: { userId: String(data._id), role: data.role, email: data.email },
       target: { kind: "User", id: String(data._id) },
@@ -157,7 +164,10 @@ const createUser = catchAsync(
         signupMethod: "email",
       },
     });
-    if (userData.referredId) auditReferral(req, data._id, userData.referredId);
+    // Service bhi isi shart par referral lagati hai (pehle se laga ho to nahi)
+    if (userData.referredId && !data.referredInfo) {
+      auditReferral(req, data._id, userData.referredId);
+    }
 
     const destination = data.email ? "email" : data.phone ? "phone" : "email or phone";
 

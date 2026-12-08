@@ -10,6 +10,7 @@ import { JwtPayload } from "jsonwebtoken";
 import { auditLog, auditSnapshot, displayName } from "../auditLog/audit.helper";
 import { AuditActionKey } from "../auditLog/audit.constants";
 import { User } from "../user/user.model";
+import { endSessionsForUser } from "../auditLog/userSession.service";
 
 // Admin ne kisi user ko badla: request ki keys hi before/after ke fields
 const SKIP_DIFF_KEYS = ["data", "password", "confirmPassword"];
@@ -29,7 +30,9 @@ const auditUserUpdate = (
     action,
     target: { kind: "User", id, name: displayName(before) },
     diff: { before, model: User, id, fields },
-    details: ({ after }) => details(displayName(after || before) || "User", after),
+    // Naam purani copy se: background mein dobara parhe record mein sirf
+    // badle hue fields hote hain (naam nahi)
+    details: ({ after }) => details(displayName(before) || displayName(after) || "User", after),
     metadata,
   });
 };
@@ -65,6 +68,7 @@ const deleteAdmin = catchAsync(async (req: Request, res: Response) => {
     details: `Admin "${displayName(deletedRecord) || payload}" deleted`,
     metadata: { deletedRecord },
   });
+  endSessionsForUser(payload);
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,
@@ -251,6 +255,7 @@ const deleteCustomer = catchAsync(async (req, res) => {
     details: `${displayName(deletedRecord) || "Customer"} deleted`,
     metadata: { deletedRecord },
   });
+  endSessionsForUser(req.params.id);
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,

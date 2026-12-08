@@ -13,7 +13,12 @@ import config from '../../../config';
 import { Secret } from 'jsonwebtoken';
 import { auditLog, auditReferral } from '../auditLog/audit.helper';
 import { AUDIT_STATUS } from '../auditLog/audit.constants';
-import { endUserSession, startUserSession, touchUserSession } from '../auditLog/userSession.service';
+import {
+  endSessionsForUser,
+  endUserSession,
+  startUserSession,
+  touchUserSession,
+} from '../auditLog/userSession.service';
 import { User } from '../user/user.model';
 import { ResetToken } from '../resetToken/resetToken.model';
 import { USER_STATUS } from '../../../enums/user';
@@ -320,6 +325,7 @@ const deleteOwnUser = catchAsync(async (req: Request, res: Response) => {
     target: { kind: 'User', id: userId },
     details: ({ actorName }) => `${actorName} deleted their account`,
   });
+  endSessionsForUser(userId);
 
   sendResponse(res, {
     success: true,

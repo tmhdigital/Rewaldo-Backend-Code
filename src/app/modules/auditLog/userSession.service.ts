@@ -39,18 +39,9 @@ export const startUserSession = (
     const device = auditDeviceContext(req);
     const userId = new Types.ObjectId(String(p.userId));
 
+    const now = new Date();
+
     runInBackground("start", async () => {
-      const now = new Date();
-      await UserSession.updateMany({ userId, status: SESSION_STATUS.ACTIVE }, [
-        {
-          $set: {
-            status: SESSION_STATUS.ENDED,
-            endReason: SESSION_END_REASON.NEW_LOGIN,
-            logoutAt: now,
-            durationSeconds: durationExpr(now),
-          },
-        },
-      ]);
       await UserSession.create({
         userId,
         role: p.role,
@@ -61,6 +52,27 @@ export const startUserSession = (
         lastActiveAt: now,
         status: SESSION_STATUS.ACTIVE,
       });
+      // Sirf is login se PEHLE wale sessions band. Do login ek saath hon to
+      // dono ek doosre ko band nahi karte: baad wala login hi active rehta
+      // hai, bilkul User.sessionId ki tarah.
+      await UserSession.updateMany(
+        {
+          userId,
+          status: SESSION_STATUS.ACTIVE,
+          sessionHash: { $ne: sessionHash },
+          loginAt: { $lte: now },
+        },
+        [
+          {
+            $set: {
+              status: SESSION_STATUS.ENDED,
+              endReason: SESSION_END_REASON.NEW_LOGIN,
+              logoutAt: now,
+              durationSeconds: durationExpr(now),
+            },
+          },
+        ]
+      );
     });
 
     return sessionHash;
@@ -88,6 +100,28 @@ export const endUserSession = (req: Request): void => {
         },
       },
     ]);
+  });
+};
+
+/** Account delete hua: us user ke saare active sessions band. */
+export const endSessionsForUser = (userId: unknown): void => {
+  if (!userId || !Types.ObjectId.isValid(String(userId))) return;
+
+  runInBackground("end-all", async () => {
+    const now = new Date();
+    await UserSession.updateMany(
+      { userId: new Types.ObjectId(String(userId)), status: SESSION_STATUS.ACTIVE },
+      [
+        {
+          $set: {
+            status: SESSION_STATUS.ENDED,
+            endReason: SESSION_END_REASON.ACCOUNT_DELETED,
+            logoutAt: now,
+            durationSeconds: durationExpr(now),
+          },
+        },
+      ]
+    );
   });
 };
 
