@@ -8,6 +8,8 @@ declare global {
         role: string;
         email: string;
       };
+      // requestContext middleware set karta hai (audit logs ke liye)
+      requestId?: string;
     }
   }
 }

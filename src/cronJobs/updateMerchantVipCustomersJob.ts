@@ -4,6 +4,7 @@ import { TIER_INACTIVITY_MONTHS } from "../app/modules/customer/digitalCard/tier
 import { Sell } from "../app/modules/merchant/merchantSellManagement/merchantSellManagement.model";
 import { Tier } from "../app/modules/merchant/point&TierSystem/tier.model";
 import { logger } from "../shared/logger";
+import { auditLog } from "../app/modules/auditLog/audit.helper";
 
 /**
  * Daily job: drop one tier for cards with no completed purchase in the last
@@ -113,7 +114,23 @@ export const downgradeInactiveTiers = async () => {
         }
       );
 
-      if (result.modifiedCount) downgraded++;
+      if (result.modifiedCount) {
+        downgraded++;
+        // Customer khud user column mein dikhe; kaam system (cron) ne kiya
+        auditLog(null, {
+          action: "TIER_DOWNGRADED",
+          actor: { userId: card.userId },
+          target: { kind: "DigitalCard", id: card._id },
+          details: ({ actorName }) =>
+            `${actorName} moved from ${tiers[currentIndex].name} to ${lowerTier.name}`,
+          metadata: {
+            triggeredBy: "System",
+            merchantId: card.merchantId,
+            fromTier: tiers[currentIndex].name,
+            toTier: lowerTier.name,
+          },
+        });
+      }
     } catch (err) {
       logger.error(`[TierDowngrade] Failed for card ${card._id}`, err);
     }

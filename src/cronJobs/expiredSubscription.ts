@@ -4,6 +4,7 @@ import { User } from "../app/modules/user/user.model";
 import { SUBSCRIPTION_STATUS } from "../enums/user";
 import { sendNotification } from "../helpers/notificationsHelper";
 import { logger } from "../shared/logger";
+import { auditMembershipExpired } from "../app/modules/auditLog/audit.membership";
 
 export const expireSubscriptionsJob = async () => {
   try {
@@ -84,6 +85,7 @@ export const expireSubscriptionsJob = async () => {
     // "expired" above, so tomorrow's cron won't retry them — one failed send
     // must not stop the rest of the batch from being notified.
     for (const sub of currentPlanExpirations) {
+      auditMembershipExpired(sub as any);
       const packageName = (sub.package as any)?.title || "Membership";
       try {
         await sendNotification({

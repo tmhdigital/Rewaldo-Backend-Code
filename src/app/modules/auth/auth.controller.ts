@@ -11,6 +11,49 @@ import ApiError from '../../../errors/ApiErrors';
 import { jwtHelper } from '../../../helpers/jwtHelper';
 import config from '../../../config';
 import { Secret } from 'jsonwebtoken';
+import { auditLog, auditReferral } from '../auditLog/audit.helper';
+import { AUDIT_STATUS } from '../auditLog/audit.constants';
+import {
+  endSessionsForUser,
+  endUserSession,
+  startUserSession,
+  touchUserSession,
+} from '../auditLog/userSession.service';
+import { User } from '../user/user.model';
+import { ResetToken } from '../resetToken/resetToken.model';
+import { USER_STATUS } from '../../../enums/user';
+
+/* ----------------------------------------
+   AUDIT: blocked / suspended account ka login try
+   Login ka error pehle jaisa hi rehta hai; ye sirf background mein dekhta
+   hai ke account blocked tha ya nahi, aur tha to log likhta hai.
+---------------------------------------- */
+const auditBlockedLogin = (req: Request, identifier: unknown) => {
+  if (typeof identifier !== 'string' || !identifier.trim()) return;
+
+  setImmediate(async () => {
+    try {
+      const user: any = await User.findOne({
+        $or: [{ email: identifier }, { phone: identifier }],
+      })
+        .select('firstName lastName businessName email role status isDeleted')
+        .lean();
+
+      if (!user || user.isDeleted) return;
+      if (![USER_STATUS.BLOCK, USER_STATUS.SUSPENDED].includes(user.status)) return;
+
+      auditLog(req, {
+        action: 'LOGIN_BLOCKED',
+        status: AUDIT_STATUS.FAILED,
+        actor: { userId: user._id, email: user.email, role: user.role },
+        details: 'Blocked account attempted to log in',
+        metadata: { accountStatus: user.status, loginMethod: 'password' },
+      });
+    } catch {
+      // audit kabhi login ko affect nahi karta
+    }
+  });
+};
 
 /* ----------------------------------------
    COOKIE NAMES (CENTRALIZED)
@@ -90,11 +133,31 @@ const verifyOtp = catchAsync(async (req: Request, res: Response) => {
    LOGIN USER (FIXED COOKIE HANDLING)
 ---------------------------------------- */
 const loginUser = catchAsync(async (req: Request, res: Response) => {
-  const data = await AuthService.loginUserFromDB(req.body);
+  let data: Awaited<ReturnType<typeof AuthService.loginUserFromDB>>;
+  try {
+    data = await AuthService.loginUserFromDB(req.body);
+  } catch (error) {
+    auditBlockedLogin(req, req.body?.identifier);
+    throw error;
+  }
 
   const cookieName = getRefreshCookieName(req.body.device);
 
   res.cookie(cookieName, data.refreshToken, refreshCookieOptions);
+
+  const sessionHash = startUserSession(req, {
+    userId: data.user.id,
+    role: data.user.role,
+    accessToken: data.accessToken,
+    loginMethod: 'password',
+  });
+  auditLog(req, {
+    action: 'LOGIN_SUCCESS',
+    actor: { userId: data.user.id, role: data.user.role },
+    sessionHash,
+    details: ({ actorName }) => `${actorName} logged in`,
+    metadata: { loginMethod: 'password', loginFrom: req.body?.device },
+  });
 
   sendResponse(res, {
     success: true,
@@ -111,10 +174,30 @@ const loginUser = catchAsync(async (req: Request, res: Response) => {
 /* ----------------------------------------
    FORGOT PASSWORD
 ---------------------------------------- */
+// Forgot password par request ke paas user nahi hota: identifier se dhundo
+const auditForgotPassword = (req: Request, identifier: string) => {
+  setImmediate(async () => {
+    try {
+      const query = String(identifier).includes('@') ? { email: identifier } : { phone: identifier };
+      const user: any = await User.findOne(query).select('_id').lean();
+      if (!user) return;
+      auditLog(req, {
+        action: 'FORGOT_PASSWORD',
+        actor: { userId: user._id },
+        details: 'Password reset requested',
+      });
+    } catch {
+      // audit kabhi request ko affect nahi karta
+    }
+  });
+};
+
 const forgetPassword = catchAsync(async (req: Request, res: Response) => {
   const { identifier } = req.body;
 
   const data = await AuthService.forgetPasswordToDB(identifier);
+
+  auditForgotPassword(req, identifier);
 
   sendResponse(res, {
     success: true,
@@ -130,7 +213,20 @@ const forgetPassword = catchAsync(async (req: Request, res: Response) => {
 const resetPassword = catchAsync(async (req: Request, res: Response) => {
   const token = req.headers.authorization;
 
+  // Audit ke liye: reset token kis user ka hai (reset ke baad token nahi rehta)
+  const resetTokenDoc: any = token
+    ? await ResetToken.findOne({ token }).select('user').lean().catch(() => null)
+    : null;
+
   const data = await AuthService.resetPasswordToDB(token!, req.body);
+
+  if (resetTokenDoc?.user) {
+    auditLog(req, {
+      action: 'PASSWORD_RESET',
+      actor: { userId: resetTokenDoc.user },
+      details: 'Password reset completed',
+    });
+  }
 
   sendResponse(res, {
     success: true,
@@ -149,6 +245,8 @@ const changePassword = catchAsync(async (req: Request, res: Response) => {
   if (!user) throw new ApiError(StatusCodes.UNAUTHORIZED, 'User not authenticated');
 
   await AuthService.changePasswordToDB(user, req.body);
+
+  auditLog(req, { action: 'PASSWORD_CHANGED', details: 'Password changed' });
 
   sendResponse(res, {
     success: true,
@@ -177,6 +275,8 @@ const newAccessToken = catchAsync(async (req: Request, res: Response) => {
   }
 
   const data = await AuthService.newAccessTokenToUser(refreshToken);
+
+  touchUserSession(refreshToken);
 
   sendResponse(res, {
     success: true,
@@ -219,6 +319,13 @@ const deleteOwnUser = catchAsync(async (req: Request, res: Response) => {
     password,
     oneTimeCode: oneTimeCode !== undefined ? Number(oneTimeCode) : undefined,
   });
+
+  auditLog(req, {
+    action: 'ACCOUNT_DELETED',
+    target: { kind: 'User', id: userId },
+    details: ({ actorName }) => `${actorName} deleted their account`,
+  });
+  endSessionsForUser(userId);
 
   sendResponse(res, {
     success: true,
@@ -271,6 +378,8 @@ const logoutUser = catchAsync(async (req: Request, res: Response) => {
   }
 
   await AuthService.logoutUserFromDB(userId);
+
+  endUserSession(req);
 
   sendResponse(res, {
     success: true,
@@ -332,12 +441,51 @@ const archiveUser = catchAsync(async (req: Request, res: Response) => {
 });
 
 /* ----------------------------------------
+   AUDIT: Google / Apple login (pehli dafa ho to signup bhi)
+---------------------------------------- */
+const auditSocialLogin = (
+  req: Request,
+  data: { accessToken: string; user: { id: any; role: string }; isFirstLogin?: boolean },
+  method: 'google' | 'apple'
+) => {
+  const actor = { userId: data.user.id, role: data.user.role };
+  const sessionHash = startUserSession(req, {
+    userId: data.user.id,
+    role: data.user.role,
+    accessToken: data.accessToken,
+    loginMethod: method,
+  });
+  const label = method === 'google' ? 'Google' : 'Apple';
+
+  if (data.isFirstLogin) {
+    auditLog(req, {
+      action: 'CUSTOMER_SIGNUP',
+      actor,
+      sessionHash,
+      target: { kind: 'User', id: data.user.id },
+      details: ({ actorName }) => `New customer registered: ${actorName}`,
+      metadata: { signupMethod: method },
+    });
+  }
+
+  auditLog(req, {
+    action: method === 'google' ? 'GOOGLE_LOGIN' : 'APPLE_LOGIN',
+    actor,
+    sessionHash,
+    details: ({ actorName }) => `${actorName} logged in with ${label}`,
+    metadata: { loginMethod: method },
+  });
+};
+
+/* ----------------------------------------
    GOOGLE LOGIN
 ---------------------------------------- */
 const googleLogin = catchAsync(async (req: Request, res: Response) => {
   const { idToken, fcmToken } = req.body;
 
   const data = await AuthService.googleLoginToDB(idToken, fcmToken);
+
+  auditSocialLogin(req, data, 'google');
 
   // Customer app only, so same refresh cookie as password login with device "user"
   res.cookie(getRefreshCookieName('user'), data.refreshToken, refreshCookieOptions);
@@ -364,6 +512,8 @@ const appleLogin = catchAsync(async (req: Request, res: Response) => {
     lastName,
     fcmToken,
   });
+
+  auditSocialLogin(req, data, 'apple');
 
   // Customer app only, so same refresh cookie as password login with device "user"
   res.cookie(getRefreshCookieName('user'), data.refreshToken, refreshCookieOptions);
@@ -410,6 +560,8 @@ const applyReferral = catchAsync(async (req: Request, res: Response) => {
 
   await AuthService.applyReferralToDB(userId, req.body.referralId);
 
+  auditReferral(req, userId, req.body.referralId);
+
   sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
@@ -424,6 +576,8 @@ const sendDeleteAccountOtp = catchAsync(async (req: Request, res: Response) => {
   const userId = (req.user as any)?._id;
 
   const data = await AuthService.sendDeleteAccountOtpToDB(userId);
+
+  auditLog(req, { action: 'DELETE_ACCOUNT_OTP', details: 'OTP requested for account deletion' });
 
   sendResponse(res, {
     success: true,

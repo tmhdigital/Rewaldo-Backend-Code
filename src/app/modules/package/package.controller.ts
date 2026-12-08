@@ -4,6 +4,10 @@ import { PackageService } from "./package.service";
 import sendResponse from "../../../shared/sendResponse";
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../../../errors/ApiErrors";
+import { auditLog, auditSnapshot } from "../auditLog/audit.helper";
+import { Package } from "./package.model";
+
+const PACKAGE_AUDIT_FIELDS = ["title", "description", "price", "duration", "paymentType", "features", "credit", "loginLimit", "status"];
 
 const createPackage = catchAsync(async (req: Request, res: Response) => {
     const { title, description, price, duration, paymentType, features, credit, loginLimit } = req.body;
@@ -26,6 +30,13 @@ const createPackage = catchAsync(async (req: Request, res: Response) => {
 
     const data = await PackageService.createPackageToDB(payload);
 
+    auditLog(req, {
+        action: "MEMBERSHIP_PACKAGE_CREATED",
+        target: { kind: "Package", id: String((data as any)?._id), name: title },
+        details: `Membership package "${title}" created`,
+        metadata: { title, price: payload.price, duration, paymentType, features },
+    });
+
     sendResponse(res, {
         statusCode: StatusCodes.OK,
         success: true,
@@ -35,7 +46,16 @@ const createPackage = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updatePackage = catchAsync(async(req: Request, res: Response) => {
+    const before = await auditSnapshot(Package, req.params.id, PACKAGE_AUDIT_FIELDS);
+
     const data = await PackageService.updatePackageToDB(req.params.id, req.body);
+
+    auditLog(req, {
+        action: "MEMBERSHIP_PACKAGE_UPDATED",
+        target: { kind: "Package", id: req.params.id, name: before?.title },
+        diff: { before, model: Package, id: req.params.id, fields: PACKAGE_AUDIT_FIELDS },
+        details: ({ after }) => `Membership package "${after?.title ?? before?.title ?? ""}" updated`,
+    });
 
     sendResponse(res, {
         statusCode: StatusCodes.OK,
@@ -101,7 +121,16 @@ const deletePackage = catchAsync(async(req: Request, res: Response) => {
 
 
 const togglePackageStatus = catchAsync(async(req: Request, res: Response) => {
+    const before = await auditSnapshot(Package, req.params.id, ["title", "status"]);
+
     const data = await PackageService.togglePackageStatusInDB(req.params.id);
+
+    auditLog(req, {
+        action: "MEMBERSHIP_PACKAGE_TOGGLED",
+        target: { kind: "Package", id: req.params.id, name: before?.title },
+        diff: { before, after: { status: data?.status }, fields: ["status"] },
+        details: `"${before?.title ?? "Package"}" ${data?.status === "Active" ? "enabled" : "disabled"}`,
+    });
     sendResponse(res, {
         statusCode: StatusCodes.OK,
         success: true,

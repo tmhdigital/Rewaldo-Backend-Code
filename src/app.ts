@@ -5,6 +5,7 @@ import { StatusCodes } from "http-status-codes";
 import { Morgan } from "./shared/morgan";
 
 import globalErrorHandler from "./app/middlewares/globalErrorHandler";
+import requestContext from "./app/middlewares/requestContext";
 import session from "express-session";
 import { RedisStore } from "connect-redis";
 import helmet from "helmet";
@@ -203,6 +204,9 @@ app.use(
 /* ==========================================================
    REQUEST LOGGER
 ========================================================== */
+
+// Har request ka requestId (audit logs ke liye)
+app.use(requestContext);
 
 app.use((req: Request, res: Response, next) => {
   const start = Date.now();

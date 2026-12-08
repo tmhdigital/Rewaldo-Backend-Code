@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import catchAsync from "../../../shared/catchAsync";
 import sendResponse from "../../../shared/sendResponse";
-import { AuditService } from "../auditLog/audit.service";
+import { auditLog } from "../auditLog/audit.helper";
 import { AppVersionService } from "./appVersion.service";
 
 const checkVersion = catchAsync(async (req: Request, res: Response) => {
@@ -51,13 +51,18 @@ const update = catchAsync(async (req: Request, res: Response) => {
   }
 
   if (adminId) {
-    await AuditService.createLog(
-      adminId,
-      "UPDATE_APP_VERSION",
-      `${before.app} ${before.platform}: ${
+    auditLog(req, {
+      action: "UPDATE_APP_VERSION",
+      target: { kind: "AppVersion", id: req.params.id, name: `${before.app} ${before.platform}` },
+      diff: {
+        before: before as any,
+        after: after as any,
+        fields: ["latestVersion", "minSupportedVersion", "storeUrl", "releaseNotes"],
+      },
+      details: `${before.app} ${before.platform}: ${
         changes.length ? changes.join(", ") : "no changes"
-      }`
-    );
+      }`,
+    });
   }
 
   sendResponse(res, {
