@@ -5,11 +5,13 @@ import validateRequest from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
 import { AuthValidation } from './auth.validation';
 import fileUploadHandler from '../../middlewares/fileUploaderHandler';
+import { authRateLimit } from '../../middlewares/rateLimiter';
 
 const router = express.Router();
 
 router.post(
     '/login',
+    ...authRateLimit,
     validateRequest(AuthValidation.createLoginZodSchema),
     AuthController.loginUser
 );
@@ -22,6 +24,7 @@ router.post(
 
 router.post(
     '/forgot-password',
+    ...authRateLimit,
     validateRequest(AuthValidation.createForgetPasswordZodSchema),
     AuthController.forgetPassword
 );
@@ -35,11 +38,13 @@ router.post(
 
 router.post(
   '/resend-otp',
+  ...authRateLimit,
   AuthController.resendOtp
 );
 
 router.post(
   '/verify-email',
+  ...authRateLimit,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, oneTimeCode } = req.body;
@@ -56,6 +61,7 @@ router.post(
 
 router.post(
     '/verify-otp',
+    ...authRateLimit,
     async (req: Request, res: Response, next: NextFunction) => {
         try {
             const { identifier, oneTimeCode } = req.body;
@@ -73,6 +79,7 @@ router.post(
 
 router.post(
     '/reset-password',
+    ...authRateLimit,
     validateRequest(AuthValidation.createResetPasswordZodSchema),
     AuthController.resetPassword
 );
@@ -112,8 +119,8 @@ router.delete(
 );
 
 
-router.post("/google", validateRequest(AuthValidation.googleLoginZodSchema), AuthController.googleLogin)
-router.post("/apple", validateRequest(AuthValidation.appleLoginZodSchema), AuthController.appleLogin)
+router.post("/google", ...authRateLimit, validateRequest(AuthValidation.googleLoginZodSchema), AuthController.googleLogin)
+router.post("/apple", ...authRateLimit, validateRequest(AuthValidation.appleLoginZodSchema), AuthController.appleLogin)
 
 // Google sign-up steps (logged-in customer)
 router.post(

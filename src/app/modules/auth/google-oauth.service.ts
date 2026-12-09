@@ -10,6 +10,7 @@ import { createUniqueReferralId } from '../../../utils/generateReferralId';
 import { USER_ROLES, USER_STATUS } from '../../../enums/user';
 import config from '../../../config';
 import { createLoginSession } from './login.service';
+import { reclaimUnverifiedAccount } from './socialReclaim.service';
 
 const googleClient = new OAuth2Client(config.social.google_client_id);
 
@@ -42,7 +43,18 @@ export const googleLoginToDB = async (idToken: string, fcmToken?: string) => {
     throw new ApiError(StatusCodes.UNAUTHORIZED, 'Google account mismatch');
   }
 
-  if (!user) {
+  if (user && !user.verified && !user.isDeleted) {
+    // Unverified signup with this email (never used, maybe a hijacker):
+    // remove what it entered and give the account to the Google user
+    user = await reclaimUnverifiedAccount(user._id, {
+      provider: 'google',
+      providerId: googleId,
+      firstName: payload.given_name || payload.name || email.split('@')[0],
+      lastName: payload.given_name && payload.family_name ? payload.family_name : undefined,
+      profile: payload.picture,
+    });
+    isFirstLogin = true;
+  } else if (!user) {
     const [referenceId, customUserId] = await Promise.all([
       createUniqueReferralId(),
       generateCustomUserId(USER_ROLES.USER),
@@ -72,10 +84,12 @@ export const googleLoginToDB = async (idToken: string, fcmToken?: string) => {
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Your account is not active.');
     }
 
-    // Auto-link: Google has verified this email, so both login methods open this account
-    if (!user.googleId || !user.verified) {
+    // Auto-link a VERIFIED account (unverified ones were reclaimed above).
+    // It keeps its password and phone: the system cannot tell whether they
+    // belong to the real user or to someone else.
+    if (!user.googleId) {
       await User.findByIdAndUpdate(user._id, {
-        $set: { googleId, verified: true },
+        $set: { googleId },
         $addToSet: { authProviders: 'google' },
       });
     }

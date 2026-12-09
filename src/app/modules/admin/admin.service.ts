@@ -4,8 +4,14 @@ import { User } from "../user/user.model";
 import { USER_STATUS } from "../../../enums/user";
 import ApiError from "../../../errors/ApiErrors";
 import { Types } from "mongoose";
+import { assertEmailPhoneAvailable } from "../user/identityGuard";
 
 const createAdminToDB = async (payload: IUser): Promise<IUser> => {
+  // Email / phone already used by another account?
+  const identity = await assertEmailPhoneAvailable({ email: payload.email, phone: payload.phone });
+  payload.email = identity.email as string;
+  if (identity.phone) payload.phone = identity.phone;
+
   const createAdmin: any = await User.create(payload);
   if (!createAdmin) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "Failed to create Admin");

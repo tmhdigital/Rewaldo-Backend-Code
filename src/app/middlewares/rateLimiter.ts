@@ -1,4 +1,5 @@
-import rateLimit from "express-rate-limit";
+import { Request, RequestHandler } from "express";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { RedisStore } from "rate-limit-redis";
 import { pubClient } from "../../config/redisClients";
 
@@ -37,15 +38,77 @@ export const apiLimiter = rateLimit({
   },
 });
 
-// Strict limiter for auth/OTP endpoints (brute-force protection).
-export const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,                  // 20 attempts / 15 min per IP
-  standardHeaders: true,
-  legacyHeaders: false,
-  store,
-  message: {
-    success: false,
-    message: "Too many attempts, please try again later.",
-  },
-});
+// ── Auth / OTP limiters ────────────────────────────────────────────────
+// Built lazily on the first request: routes load before Redis connects
+// (server.ts), so building at import time would always get the in-memory
+// store. The shared Redis store keeps one count across PM2 workers.
+const lazyLimiter = (build: () => RequestHandler): RequestHandler => {
+  let instance: RequestHandler | null = null;
+  return (req, res, next) => {
+    if (!instance) instance = build();
+    return instance(req, res, next);
+  };
+};
+
+const TOO_MANY_ATTEMPTS = {
+  success: false,
+  message: "Too many attempts, please try again later.",
+};
+
+// The email/phone a request is about (login, OTP, forgot password, signup)
+const identifierOf = (req: Request) =>
+  String(req.body?.identifier ?? req.body?.email ?? req.body?.phone ?? "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 100);
+
+// Per IP + email/phone: 20 attempts in 15 minutes on one account.
+// Keyed with the identifier too, so many users behind one mobile-network IP
+// (CGNAT) do not block each other.
+export const authLimiter = lazyLimiter(() =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRedisStore("rl:auth:"),
+    passOnStoreError: true,
+    validate: { creationStack: false },
+    keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? "")}|${identifierOf(req)}`,
+    message: TOO_MANY_ATTEMPTS,
+  })
+);
+
+// A private / loopback req.ip means the proxy did not pass the client IP
+// (X-Forwarded-For missing): then every user would share one IP, so the
+// IP-only limit is skipped instead of blocking everyone.
+const isPrivateIp = (ip?: string) => {
+  if (!ip) return true;
+  const v = ip.replace(/^::ffff:/, "");
+  return (
+    v === "::1" ||
+    v.startsWith("127.") ||
+    v.startsWith("10.") ||
+    v.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(v) ||
+    /^f[cd]/i.test(v)
+  );
+};
+
+// Per IP only: 100 auth requests in 15 minutes (many accounts from one place)
+export const authIpLimiter = lazyLimiter(() =>
+  rateLimit({
+    skip: (req) => isPrivateIp(req.ip),
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRedisStore("rl:auth-ip:"),
+    passOnStoreError: true,
+    validate: { creationStack: false },
+    message: TOO_MANY_ATTEMPTS,
+  })
+);
+
+/** Both auth limiters, for public login / OTP / signup routes. */
+export const authRateLimit: RequestHandler[] = [authIpLimiter, authLimiter];

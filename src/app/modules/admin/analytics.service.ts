@@ -202,7 +202,8 @@ const exportCustomers = async (
   query: Record<string, unknown>
 ): Promise<Buffer> => {
   /* ---------------- Base Query ---------------- */
-  const baseQuery = User.find({ role: "USER" }).select(
+  // Signups whose OTP was never verified are not exported
+  const baseQuery = User.find({ role: "USER", verified: true }).select(
     "customUserId firstName lastName email phone status address createdAt"
   );
 

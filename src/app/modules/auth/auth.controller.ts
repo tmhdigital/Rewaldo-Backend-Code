@@ -21,7 +21,8 @@ import {
 } from '../auditLog/userSession.service';
 import { User } from '../user/user.model';
 import { ResetToken } from '../resetToken/resetToken.model';
-import { USER_STATUS } from '../../../enums/user';
+import { SESSION_END_REASON } from '../auditLog/userSession.model';
+import { USER_ROLES, USER_STATUS } from '../../../enums/user';
 
 /* ----------------------------------------
    AUDIT: blocked / suspended account ka login try
@@ -75,10 +76,13 @@ const REFRESH_COOKIE_BUSINESS = 'refreshToken_business';
 
 
 // auth.controller.ts
+// Secure in production (HTTPS only); plain http works for local development
+const isProduction = config.node_env === 'production';
+
 const refreshCookieOptions = {
   httpOnly: true,
-  secure: false,  
-  sameSite: 'lax' as 'lax',  
+  secure: isProduction,
+  sameSite: 'lax' as 'lax',
   path: '/',
   maxAge: 30 * 24 * 60 * 60 * 1000,
 };
@@ -99,10 +103,43 @@ const getRefreshCookieName = (device?: string) => {
 };
 
 /* ----------------------------------------
+   AUDIT: signup finished by an OTP (user created only now)
+---------------------------------------- */
+const auditSignupFromOtp = (
+  req: Request,
+  signup?: { user: any; referralApplied: boolean; referredId?: string }
+) => {
+  if (!signup?.user) return;
+  const user = signup.user;
+  const isMerchant = user.role === USER_ROLES.MERCHANT;
+
+  auditLog(req, {
+    action: isMerchant ? 'MERCHANT_SIGNUP' : 'CUSTOMER_SIGNUP',
+    actor: { userId: String(user._id), role: user.role, email: user.email },
+    target: { kind: 'User', id: String(user._id) },
+    details: ({ actorName }) =>
+      `New ${isMerchant ? 'merchant' : 'customer'} registered: ${actorName}`,
+    metadata: {
+      email: user.email,
+      phone: user.phone,
+      city: user.city,
+      country: user.country,
+      signupMethod: 'email',
+    },
+  });
+
+  if (signup.referralApplied && signup.referredId) {
+    auditReferral(req, user._id, signup.referredId);
+  }
+};
+
+/* ----------------------------------------
    VERIFY EMAIL
 ---------------------------------------- */
 const verifyEmail = catchAsync(async (req: Request, res: Response) => {
-  const data = await AuthService.verifyEmailToDB(req.body);
+  const { signup, ...data } = await AuthService.verifyEmailToDB(req.body);
+
+  auditSignupFromOtp(req, signup);
 
   sendResponse(res, {
     success: true,
@@ -117,6 +154,8 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
 ---------------------------------------- */
 const verifyOtp = catchAsync(async (req: Request, res: Response) => {
   const data = await AuthService.verifyOtpToDB(req.body);
+
+  auditSignupFromOtp(req, data.signup);
 
   sendResponse(res, {
     success: true,
@@ -218,7 +257,10 @@ const resetPassword = catchAsync(async (req: Request, res: Response) => {
     ? await ResetToken.findOne({ token }).select('user').lean().catch(() => null)
     : null;
 
-  const data = await AuthService.resetPasswordToDB(token!, req.body);
+  const { userId, ...data } = await AuthService.resetPasswordToDB(token!, req.body);
+
+  // Password reset logs out every device (sessionId removed in the service)
+  endSessionsForUser(userId, SESSION_END_REASON.PASSWORD_RESET);
 
   if (resetTokenDoc?.user) {
     auditLog(req, {
@@ -366,8 +408,8 @@ const logoutUser = catchAsync(async (req: Request, res: Response) => {
 
   res.clearCookie(cookieName, {
     httpOnly: true,
-    secure: false,     
-    sameSite: 'lax',   
+    secure: isProduction,
+    sameSite: 'lax',
     path: '/',
   });
 

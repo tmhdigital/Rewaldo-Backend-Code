@@ -1,5 +1,6 @@
 import { StatusCodes } from "http-status-codes";
 import { User } from "../user/user.model";
+import { assertEditKeepsIdentityUnique } from "../user/identityGuard";
 import ApiError from "../../../errors/ApiErrors";
 import QueryBuilder from "../../../utils/queryBuilder";
 import { Subscription } from "../subscription/subscription.model";
@@ -13,6 +14,8 @@ const getAllCustomers = async (query: Record<string, unknown>) => {
   const baseQuery = User.find({
     role: "USER",
     isDeleted: false,
+    // Signups whose OTP was never verified are not customers
+    verified: true,
   }).select(
     "customUserId firstName lastName phone email status address referredInfo.referredBy subscription profile paymentStatus"
   );
@@ -174,6 +177,9 @@ const getSingleCustomer = async (id: string) => {
 };
 
 const updateCustomer = async (id: string, payload: Record<string, unknown>) => {
+  // New email / phone must not belong to another account
+  await assertEditKeepsIdentityUnique(id, payload);
+
   const customer = await User.findOneAndUpdate(
     { _id: id, role: "USER" },
     payload,

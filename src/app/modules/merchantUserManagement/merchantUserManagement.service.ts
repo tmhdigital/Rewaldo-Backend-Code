@@ -8,6 +8,8 @@ import QueryBuilder from "../../../utils/queryBuilder";
 import { IUser } from "../user/user.interface";
 import { User } from "../user/user.model";
 import { generateCustomUserId } from "../user/user.utils";
+import { createUniqueReferralId } from "../../../utils/generateReferralId";
+import { assertEditKeepsIdentityUnique, assertEmailPhoneAvailable } from "../user/identityGuard";
 
 
 
@@ -65,10 +67,9 @@ const createUserToDB = async (
   payload.customUserId = await generateCustomUserId(USER_ROLES.MERCHANT);
 
 
-  // ✅ Generate referenceId
-  if (!payload.referenceId) {
-    payload.referenceId = `REF-${Math.floor(10000 + Math.random() * 90000)}`;
-  }
+  // ✅ Unique referenceId (the old random REF-xxxxx could collide with an
+  // existing one and fail on the unique index). Never taken from the body.
+  payload.referenceId = await createUniqueReferralId();
 
 
   // 📝 Fetch merchant info from DB and auto-populate fields
@@ -98,24 +99,10 @@ const createUserToDB = async (
   
 
 
-  // 🔍 Check duplicate email or phone
-  if (payload.email || payload.phone) {
-    const existingUser = await User.findOne({
-      $or: [
-        { email: payload.email },
-        { phone: payload.phone }
-      ]
-    });
-
-    if (existingUser) {
-      if (existingUser.email === payload.email) {
-        throw new ApiError(400, "Email already exists");
-      }
-      if (existingUser.phone === payload.phone) {
-        throw new ApiError(400, "Phone number already exists");
-      }
-    }
-  }
+  // 🔍 Email / phone already used by another account?
+  const identity = await assertEmailPhoneAvailable({ email: payload.email, phone: payload.phone });
+  payload.email = identity.email;
+  payload.phone = identity.phone;
 
   const user = await User.create(payload);
 
@@ -208,6 +195,15 @@ const updateUser = async (
 
   // 🔒 Find user created by this merchant
   const filter = { _id: userId, createdBy: creatorId };
+
+  // New email / phone must not belong to another account (only for a user
+  // this merchant owns)
+  if (payload.email || payload.phone) {
+    if (!(await User.exists(filter))) {
+      throw new ApiError(404, "User not found or not authorized");
+    }
+    await assertEditKeepsIdentityUnique(userId, payload as Record<string, any>);
+  }
 
   const updatedUser = await User.findOneAndUpdate(filter, payload, { new: true }).lean();
 

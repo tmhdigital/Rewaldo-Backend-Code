@@ -9,6 +9,7 @@ import { jwtHelper } from '../../helpers/jwtHelper';
 import ApiError from '../../errors/ApiErrors';
 import { User } from '../modules/user/user.model';
 import { cacheGet, cacheSet } from '../../utils/cache.util';
+import { ACCOUNT_BLOCKED_MESSAGE, isAccountBlocked } from '../modules/auth/accountGuard';
 
 
 // Cached shape — stable fields only. NOTE: sessionId is intentionally NOT here.
@@ -74,6 +75,13 @@ const auth =
 
         if (cached.isDeleted) {
           throw new ApiError(StatusCodes.FORBIDDEN, 'Account deleted');
+        }
+
+        // Suspended / blocked accounts can no longer use old tokens (status is
+        // cached for up to AUTH_CACHE_TTL seconds). INACTIVE stays allowed:
+        // new merchants are INACTIVE until approval and still onboard.
+        if (isAccountBlocked(cached)) {
+          throw new ApiError(StatusCodes.FORBIDDEN, ACCOUNT_BLOCKED_MESSAGE);
         }
 
       

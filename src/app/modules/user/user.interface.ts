@@ -18,6 +18,11 @@ export interface IAuthenticationProps {
   // Phone waiting for OTP confirmation (Google sign-up phone step)
   pendingPhone?: string | null;
 
+  // OTP limits (see utils/otpGuard.ts)
+  otpAttempts?: number;
+  otpSendCount?: number;
+  otpWindowStart?: Date | null;
+
   // ✅ Identify OTP channel
   resetVia?: "phone" | "email";
 

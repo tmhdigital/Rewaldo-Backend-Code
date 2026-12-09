@@ -15,6 +15,7 @@ import QueryBuilder from "../../../utils/queryBuilder";
 import { applyWebsiteToPayload } from "../../../utils/websiteUrl";
 import { emailHelper } from "../../../helpers/emailHelper";
 import { emailTemplate } from "../../../shared/emailTemplate";
+import { assertEditKeepsIdentityUnique, assertEmailPhoneAvailable } from "../user/identityGuard";
 
 
 
@@ -25,12 +26,10 @@ const createUserToDB = async (payload: IUser, _creator?: any) => {
   if (!payload.phone) throw new ApiError(400, "Phone number is required");
   if (!payload.password) throw new ApiError(400, "Password is required");
 
-  // ✅ Email / phone check
-  const isEmailExist = await User.isExistUserByEmail(payload.email);
-  if (isEmailExist) throw new ApiError(400, "Email already exists");
-
-  const isPhoneExist = await User.isExistUserByPhone(payload.phone);
-  if (isPhoneExist) throw new ApiError(400, "Phone already exists");
+  // ✅ Email / phone already used by another account?
+  const identity = await assertEmailPhoneAvailable({ email: payload.email, phone: payload.phone });
+  payload.email = identity.email;
+  payload.phone = identity.phone;
 
   const ALLOWED_CREATOR_ROLES = [
     USER_ROLES.ADMIN_SELL,
@@ -100,16 +99,10 @@ const createMerchantToDB = async (payload: any, creatorUser: any) => {
   // Website / social link: wahi rule jo merchant ke apne profile par hai.
   applyWebsiteToPayload(payload, { allowEmpty: true });
 
-  // uniqueness check
-  if (await User.isExistUserByEmail(payload.email)) {
-   
-    throw new ApiError(StatusCodes.BAD_REQUEST, "Email already exists");
-  }
-
-  if (await User.isExistUserByPhone(payload.phone)) {
-
-    throw new ApiError(StatusCodes.BAD_REQUEST, "Phone already exists");
-  }
+  // ✅ Email / phone already used by another account?
+  const identity = await assertEmailPhoneAvailable({ email: payload.email, phone: payload.phone });
+  payload.email = identity.email;
+  payload.phone = identity.phone;
 
   const referenceId = await createUniqueReferralId();
   const customerId = await generateCustomUserId(USER_ROLES.MERCHANT);
@@ -145,27 +138,6 @@ const createMerchantToDB = async (payload: any, creatorUser: any) => {
   if (creatorUser.role === USER_ROLES.SUPER_ADMIN) {
     merchantData.approveStatus = APPROVE_STATUS.APPROVED;
 
-  }
-
-  // 🔍 duplicate check (again)
-  if (payload.email || payload.phone) {
-    const existingUser = await User.findOne({
-      $or: [
-        { email: payload.email },
-        { phone: payload.phone }
-      ]
-    });
-
-    if (existingUser) {
-
-
-      if (existingUser.email === payload.email) {
-        throw new ApiError(400, "Email already exists");
-      }
-      if (existingUser.phone === payload.phone) {
-        throw new ApiError(400, "Phone number already exists");
-      }
-    }
   }
 
   const result = await User.create(merchantData);
@@ -240,6 +212,9 @@ const updateUserToDB = async (id: string, payload: Partial<IUser>) => {
   if (payload.password) {
     delete payload.password;
   }
+
+  // New email / phone must not belong to another account
+  await assertEditKeepsIdentityUnique(id, payload as Record<string, any>);
 
   const result = await User.findByIdAndUpdate(id, payload, {
     new: true,
@@ -324,6 +299,9 @@ const updateMerchant = async (
 ) => {
   // Website / social link: wahi rule jo merchant ke apne profile par hai.
   applyWebsiteToPayload(payload as Record<string, any>, { allowEmpty: true });
+
+  // New email / phone must not belong to another account
+  await assertEditKeepsIdentityUnique(id, payload as Record<string, any>);
 
   const merchant = await User.findOneAndUpdate(
     { _id: id, role: USER_ROLES.MERCHANT },

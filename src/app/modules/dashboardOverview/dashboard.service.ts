@@ -141,14 +141,17 @@ const getStatisticsForAdminDashboard = async (range: string) => {
       ]),
       User.countDocuments({
         role: USER_ROLES.USER,
+        verified: true,
         ...(startDate ? { createdAt: { $gte: startDate } } : {}),
       }),
       User.countDocuments({
         role: USER_ROLES.MERCHANT,
+        verified: true,
         ...(startDate ? { createdAt: { $gte: startDate } } : {}),
       }),
       User.countDocuments({
         role: USER_ROLES.MERCHANT,
+        verified: true,
         status: USER_STATUS.INACTIVE,
         ...(startDate ? { createdAt: { $gte: startDate } } : {}),
       }),

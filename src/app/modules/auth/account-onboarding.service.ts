@@ -2,10 +2,8 @@ import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiErrors';
 import { User } from '../user/user.model';
 import { sendOtp } from '../../../config/veevoTechOtp';
-import generateOTP from '../../../utils/generateOTP';
+import { consumeUserOtp, issueUserOtp } from './userOtp';
 import { applyReferralToUser } from '../user/applyReferral';
-
-const OTP_TTL_MS = 3 * 60000; // 3 min, same as sign-up
 
 const PHONE_TAKEN = 'This number is already registered. Sign in with it instead.';
 
@@ -32,14 +30,10 @@ export const sendPhoneOtpToDB = async (userId: string, phone: string) => {
 
   await assertPhoneAvailable(phone, userId);
 
-  const otp = generateOTP();
-  user.authentication = user.authentication || {};
-  user.authentication.phoneOTP = { code: otp, expireAt: new Date(Date.now() + OTP_TTL_MS) };
-  // Saved on the account only after the code is confirmed
-  user.authentication.pendingPhone = phone;
-  await user.save();
-
-  await sendOtp(phone, otp.toString());
+  // Saved on the account only after the code is confirmed. No new code while
+  // one is still valid (OTP rules in utils/otpGuard.ts).
+  const result = await issueUserOtp(user, 'phoneOTP', 'error', { pendingPhone: phone });
+  if (result.sent) await sendOtp(phone, result.otp.toString());
 
   return { phone };
 };
@@ -52,16 +46,11 @@ export const verifyPhoneOtpToDB = async (userId: string, oneTimeCode: number) =>
   }
 
   const pendingPhone = user.authentication?.pendingPhone;
-  const otpInfo = user.authentication?.phoneOTP;
-  if (!pendingPhone || !otpInfo?.code) {
+  if (!pendingPhone) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Please request a new code');
   }
-  if (otpInfo.code !== oneTimeCode) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'You provided wrong OTP');
-  }
-  if (!otpInfo.expireAt || otpInfo.expireAt < new Date()) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'OTP already expired, request new one');
-  }
+  // Max 5 attempts; clears the code on success
+  await consumeUserOtp(user, 'phoneOTP', oneTimeCode);
 
   // Someone may have registered the number while the code was pending
   await assertPhoneAvailable(pendingPhone, userId);
@@ -93,12 +82,8 @@ export const sendDeleteAccountOtpToDB = async (userId: string) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'No phone number on this account');
   }
 
-  const otp = generateOTP();
-  user.authentication = user.authentication || {};
-  user.authentication.phoneOTP = { code: otp, expireAt: new Date(Date.now() + OTP_TTL_MS) };
-  await user.save();
-
-  await sendOtp(user.phone, otp.toString());
+  const result = await issueUserOtp(user, 'phoneOTP', 'error');
+  if (result.sent) await sendOtp(user.phone, result.otp.toString());
 
   return { phone: user.phone };
 };

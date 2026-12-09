@@ -183,6 +183,10 @@ const userSchema = new Schema<IUser, UserModal>(
         },
         // Phone waiting for OTP confirmation (Google sign-up phone step)
         pendingPhone: { type: String, default: null },
+        // OTP limits (see utils/otpGuard.ts)
+        otpAttempts: { type: Number, default: 0 },
+        otpSendCount: { type: Number, default: 0 },
+        otpWindowStart: { type: Date, default: null },
       },
       select: 0,
     },
@@ -297,6 +301,9 @@ userSchema.pre("validate", function (next) {
 
 // password hash
 userSchema.pre("save", async function (this: any, next) {
+  // Signup verify copies an already hashed password from PendingSignup;
+  // it sets this flag so the hash is not hashed again.
+  if (this.$locals?.passwordAlreadyHashed) return next();
   if (this.isModified("password") && this.password) {
     this.password = await bcrypt.hash(
       this.password,

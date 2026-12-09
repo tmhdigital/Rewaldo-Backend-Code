@@ -3,45 +3,37 @@ import ApiError from '../../../errors/ApiErrors';
 import { User } from '../user/user.model';
 import { ResetToken } from '../resetToken/resetToken.model';
 
-import { sendOtp } from '../../../config/veevoTechOtp';
-import { emailHelper } from '../../../helpers/emailHelper';
-import { emailTemplate } from '../../../shared/emailTemplate';
+import { resolveOtpTarget, sendResetOtpToUser } from './otp.service';
+import { resendPendingSignupOtp } from '../user/signup.service';
 
 import bcrypt from 'bcrypt';
 
 import { IAuthResetPassword, IChangePassword } from '../../../types/auth';
 import { JwtPayload } from 'jsonwebtoken';
-import generateOTP from '../../../utils/generateOTP';
 import config from '../../../config';
 
 export const forgetPasswordToDB = async (identifier: string) => {
   const isEmail = identifier.includes('@');
-  const user = isEmail ? await User.findOne({ email: identifier }) : await User.findOne({ phone: identifier });
-  if (!user) {
+  const target = await resolveOtpTarget(identifier);
+  if (!target) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
   }
+
+  // The merchant app's OTP screen uses forgot-password as "resend" during
+  // signup: a pending signup gets its code again (none while one is valid).
+  if (target.kind === 'pending') {
+    const result = await resendPendingSignupOtp(target.pending, 'silent');
+    return { identifier, via: isEmail ? 'email' : 'phone', retryAfterSeconds: result.retryAfterSeconds };
+  }
+
+  const user = target.user;
   if (user.isDeleted) {
     throw new ApiError(StatusCodes.FORBIDDEN, "Your account has been deleted/suspended. Please create a new account with a new email or contact support.");
   }
-  const otp = generateOTP();
-  user.authentication = user.authentication || {};
-  user.authentication.isResetPassword = true;
-  if (isEmail) {
-    user.authentication.emailOTP = { code: otp, expireAt: new Date(Date.now() + 3 * 60000) };
-    user.authentication.resetVia = 'email';
-  } else {
-    user.authentication.phoneOTP = { code: otp, expireAt: new Date(Date.now() + 3 * 60000) };
-    user.authentication.resetVia = 'phone';
-  }
-  await user.save();
-  if (isEmail) {
-    const values = { name: user.firstName ?? '', lastName: user.lastName ?? '', otp, email: user.email ?? '' };
-    const template = emailTemplate.resetPassword(values);
-    await emailHelper.sendEmail(template);
-  } else {
-    await sendOtp(user.phone!, otp.toString());
-  }
-  return { identifier, via: user.authentication.resetVia };
+
+  // A valid code already exists: no new code, the app keeps using that one
+  const result = await sendResetOtpToUser(user, isEmail, 'silent');
+  return { identifier, ...result };
 };
 
 export const resetPasswordToDB = async (token: string, payload: IAuthResetPassword) => {
@@ -80,12 +72,17 @@ export const resetPasswordToDB = async (token: string, payload: IAuthResetPasswo
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Please provide a different password from the previous one');
     }
   }
+  // New password: every device is logged out (sessionId removed)
   await User.findByIdAndUpdate(isExistUser._id, {
-    password: hashPassword,
-    authentication: { isResetPassword: false },
-    previousPasswords: isExistUser.previousPasswords,
+    $set: {
+      password: hashPassword,
+      'authentication.isResetPassword': false,
+      previousPasswords: isExistUser.previousPasswords,
+    },
+    $unset: { sessionId: 1 },
   });
-  return { success: true };
+  await ResetToken.deleteMany({ user: isExistUser._id });
+  return { success: true, userId: String(isExistUser._id) };
 };
 
 export const changePasswordToDB = async (user: JwtPayload, payload: IChangePassword) => {
@@ -121,4 +118,7 @@ export const changePasswordToDB = async (user: JwtPayload, payload: IChangePassw
     isExistUser.previousPasswords.push({ hash: isExistUser.password, changedAt: new Date() });
   }
   await User.findOneAndUpdate({ _id: user._id }, { password: hashPassword, previousPasswords: isExistUser.previousPasswords }, { new: true });
+
+  // Sessions are single-device, so the caller holds the only valid session:
+  // it stays logged in. (A password reset logs every device out instead.)
 };

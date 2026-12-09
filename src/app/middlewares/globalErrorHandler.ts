@@ -58,6 +58,14 @@ const globalErrorHandler: ErrorRequestHandler = (error, req, res, _next) => {
                   },
               ]
             : [];
+    } else if ((error as any)?.code === 11000) {
+        // MongoDB unique index hit: a clear 400 instead of the raw driver text
+        const field = Object.keys((error as any).keyValue || (error as any).keyPattern || {})[0];
+        const label =
+            field === 'email' ? 'Email' : field === 'phone' ? 'Phone number' : field || 'Value';
+        statusCode = StatusCodes.BAD_REQUEST;
+        message = `${label} already exists`;
+        errorMessages = [{ path: field || '', message }];
     } else if (error instanceof ApiError) {
         statusCode = error.statusCode;
         message = error.message;

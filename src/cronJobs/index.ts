@@ -20,6 +20,7 @@ import { downgradeInactiveTiers } from "./updateMerchantVipCustomersJob";
 import { expireSubscriptionsJob } from "./expiredSubscription";
 import { expireReminderSubscriptionsJob } from "./expiredReminderSubscription";
 import { expireSessionsJob } from "./expireSessions";
+import { cleanupPendingSignupsJob } from "./cleanupPendingSignups";
 
 export const cronTasks: cron.ScheduledTask[] = [];
 
@@ -95,6 +96,16 @@ export const startCronJobs = () => {
       }
     });
     cronTasks.push(sessionTask);
+
+    // 🔹 Har ghante: 24 ghante purane adhoore signups (OTP verify nahi hua) delete
+    const pendingSignupTask = cron.schedule("15 * * * *", async () => {
+      try {
+        await cleanupPendingSignupsJob();
+      } catch (error) {
+        logger.error("[CRON] Pending signup cleanup failed", error);
+      }
+    });
+    cronTasks.push(pendingSignupTask);
     // ⚠️ Keep whatever other cron.schedule(...) calls you already had here,
     //    inside this same guarded block. (Times above are placeholders that
     //    match your original file — do not change them unless you intend to.)

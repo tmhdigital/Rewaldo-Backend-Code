@@ -25,6 +25,8 @@ import {
 } from './account-onboarding.service';
 import { uploadDocumentImagesToDB } from './document.service';
 import { archiveUserInDB } from './archive.service';
+import { consumeUserOtp } from './userOtp';
+import { ACCOUNT_BLOCKED_MESSAGE, isAccountBlocked } from './accountGuard';
 
 // Existing functions retained in this file
 export const deleteUserFromDB = async (user: JwtPayload, password: string): Promise<void> => {
@@ -86,16 +88,11 @@ export const deleteOwnUserAccount = async (
       throw new ApiError(StatusCodes.BAD_REQUEST, "Password is incorrect");
     }
   } else {
-    const otpInfo = user.authentication?.phoneOTP;
     if (!oneTimeCode) {
       throw new ApiError(StatusCodes.BAD_REQUEST, "Verification code is required");
     }
-    if (!otpInfo?.code || otpInfo.code !== oneTimeCode) {
-      throw new ApiError(StatusCodes.BAD_REQUEST, "You provided wrong OTP");
-    }
-    if (!otpInfo.expireAt || otpInfo.expireAt < new Date()) {
-      throw new ApiError(StatusCodes.BAD_REQUEST, "OTP already expired, request new one");
-    }
+    // Max 5 attempts; clears the code on success
+    await consumeUserOtp(user, "phoneOTP", oneTimeCode);
   }
   await User.findByIdAndUpdate(userId, {
     $set: { status: USER_STATUS.SUSPENDED, isDeleted: true, deletedAt: new Date() },
@@ -122,6 +119,11 @@ export const newAccessTokenToUser = async (refreshToken: string) => {
 
   if (!user) {
     throw new ApiError(StatusCodes.UNAUTHORIZED, "Unauthorized access");
+  }
+
+  // Deleted / suspended / blocked accounts get no new token
+  if (isAccountBlocked(user)) {
+    throw new ApiError(StatusCodes.FORBIDDEN, ACCOUNT_BLOCKED_MESSAGE);
   }
 
   // 3️⃣ session check (IMPORTANT)

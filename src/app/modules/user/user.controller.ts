@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import { UserService } from "./user.service";
-import { CreateUserPayload, IUser } from "./user.interface";
+import { CreateUserPayload } from "./user.interface";
 import catchAsync from "../../../shared/catchAsync";
 import sendResponse from "../../../shared/sendResponse";
 import ApiError from "../../../errors/ApiErrors";
@@ -12,7 +12,7 @@ import {
   WEBSITE_URL_MESSAGES,
 } from "../../../utils/websiteUrl";
 import { USER_ROLES } from "../../../enums/user";
-import { auditLog, auditReferral, auditSnapshot } from "../auditLog/audit.helper";
+import { auditLog, auditSnapshot } from "../auditLog/audit.helper";
 import { User } from "./user.model";
 
 // Profile ke yeh fields badlen to audit log banta hai. fcmToken, location,
@@ -140,34 +140,9 @@ const createUser = catchAsync(
     // only drops keys that are not allowed at signup.
     const userData = pickFields(req.body, SIGNUP_FIELDS) as CreateUserPayload;
 
+    // Only a PendingSignup is created here. The user, the signup audit log
+    // and the referral are created after the OTP is verified (verifyOtp).
     const data = await UserService.createUserToDB(userData);
-
-    // Bina verify kiye dobara signup purana record update karta hai: wo naya
-    // signup nahi. Naye record mein createdAt aur updatedAt barabar hote hain.
-    const created = data as IUser & { createdAt?: Date; updatedAt?: Date };
-    const isNewSignup =
-      !created.createdAt ||
-      !created.updatedAt ||
-      new Date(created.createdAt).getTime() === new Date(created.updatedAt).getTime();
-    const isMerchant = data.role === USER_ROLES.MERCHANT;
-    if (isNewSignup) auditLog(req, {
-      action: isMerchant ? "MERCHANT_SIGNUP" : "CUSTOMER_SIGNUP",
-      actor: { userId: String(data._id), role: data.role, email: data.email },
-      target: { kind: "User", id: String(data._id) },
-      details: ({ actorName }) =>
-        `New ${isMerchant ? "merchant" : "customer"} registered: ${actorName}`,
-      metadata: {
-        email: data.email,
-        phone: data.phone,
-        city: data.city,
-        country: data.country,
-        signupMethod: "email",
-      },
-    });
-    // Service bhi isi shart par referral lagati hai (pehle se laga ho to nahi)
-    if (userData.referredId && !data.referredInfo) {
-      auditReferral(req, data._id, userData.referredId);
-    }
 
     const destination = data.email ? "email" : data.phone ? "phone" : "email or phone";
 
@@ -175,6 +150,8 @@ const createUser = catchAsync(
       success: true,
       statusCode: StatusCodes.OK,
       message: `Enter the verification code sent to your ${destination}. Please verify before login.`,
+      // Seconds the current code stays valid (no new code before that)
+      data: { retryAfterSeconds: data.retryAfterSeconds },
     });
   }
 );

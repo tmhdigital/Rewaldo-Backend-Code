@@ -22,6 +22,11 @@ import config from "./config";
 
 const app = express();
 
+// The API runs behind one Nginx proxy: trust exactly that hop, so req.ip is
+// the real client IP (rate limits, audit logs) and cannot be faked by a
+// client-sent X-Forwarded-For.
+app.set("trust proxy", 1);
+
 let sessionStore: session.Store | undefined = undefined;
 
 if (process.env.REDIS_URL) {
