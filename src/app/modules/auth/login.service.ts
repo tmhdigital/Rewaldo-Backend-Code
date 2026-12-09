@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import bcrypt from "bcrypt";
 import { Secret } from "jsonwebtoken";
 import { StatusCodes } from "http-status-codes";
 
@@ -9,6 +10,17 @@ import { User } from "../user/user.model"; // adjust import path as needed
 import { ILoginData } from "../../../types/auth";
 import { USER_STATUS } from "../../../enums/user";
 
+const INVALID_CREDENTIALS = "Invalid email/phone or password.";
+
+// bcrypt hash of a random string: compared against when the account has no
+// password, so every failed login takes about the same time.
+let dummyHashPromise: Promise<string> | null = null;
+const dummyPasswordHash = () =>
+  (dummyHashPromise ??= bcrypt.hash(
+    crypto.randomBytes(16).toString("hex"),
+    Number(config.bcrypt_salt_rounds) || 12
+  ));
+
 export const loginUserFromDB = async (
   payload: ILoginData & {
     device: string;
@@ -17,67 +29,55 @@ export const loginUserFromDB = async (
 ) => {
 
   const { identifier, password, device, fcmToken } = payload;
-  const user: any = await User.findOne({
-    $or: [{ email: identifier }, { phone: identifier }],
-  }).select("+password");
-
-  if (!user) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
-  }
-  if (user.isDeleted || user.status === USER_STATUS.SUSPENDED) {
-    throw new ApiError(
-      StatusCodes.FORBIDDEN,
-      "Your account has been deleted/suspended."
-    );
-  }
-
-  if (!user.verified) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "Please verify your account before login"
-    );
-  }
-
-  if (user.status !== USER_STATUS.ACTIVE) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "Your account is not active."
-    );
-  }
-
-  // Account created with Google has no password yet
-  if (!user.password) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      "This account uses Google sign-in. Continue with Google, or use Forgot Password to set a password."
-    );
-  }
-
-  const isPasswordValid =
-    password && (await User.isMatchPassword(password, user.password));
-
-  if (!isPasswordValid) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, "Password is incorrect!");
-  }
 
   const DEVICE_ROLE_MAP: Record<string, string[]> = {
     merchant: ["MERCHANT", "VIEW_MERCHANT", "ADMIN_MERCHANT"],
     admin: ["ADMIN", "SUPER_ADMIN", "ADMIN_REP", "ADMIN_SELL", "VIEW_ADMIN"],
     user: ["USER"],
   };
-
   const allowedRoles = DEVICE_ROLE_MAP[device?.toLowerCase()];
-
-
-
   if (!allowedRoles) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid device type");
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Invalid device type.");
+  }
+
+  const user: any = await User.findOne({
+    $or: [{ email: identifier }, { phone: identifier }],
+  }).select("+password");
+
+  // Same message (and a bcrypt compare either way) whether the account is
+  // missing, has no password (Google/Apple only) or the password is wrong,
+  // so the response does not reveal which accounts exist.
+  const passwordOk = await User.isMatchPassword(
+    String(password ?? ""),
+    user?.password || (await dummyPasswordHash())
+  );
+  if (!user || !user.password || !password || !passwordOk) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, INVALID_CREDENTIALS);
+  }
+
+  // Only someone who knows the password sees the account's state
+  if (user.isDeleted || user.status === USER_STATUS.SUSPENDED) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      "Your account has been suspended or deleted. Please contact support."
+    );
+  }
+
+  if (!user.verified) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      "Please verify your account before logging in."
+    );
+  }
+
+  if (user.status !== USER_STATUS.ACTIVE) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "Your account is not active yet.");
   }
 
   if (!allowedRoles.includes(user.role)) {
     throw new ApiError(
       StatusCodes.FORBIDDEN,
-      `Your role '${user.role}' is not allowed to login from a ${device} device`
+      "This account cannot sign in from this app."
     );
   }
 

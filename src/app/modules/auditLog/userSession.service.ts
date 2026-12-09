@@ -103,8 +103,11 @@ export const endUserSession = (req: Request): void => {
   });
 };
 
-/** Account delete hua: us user ke saare active sessions band. */
-export const endSessionsForUser = (userId: unknown): void => {
+/** Account delete ya password reset: us user ke saare active sessions band. */
+export const endSessionsForUser = (
+  userId: unknown,
+  reason: SESSION_END_REASON = SESSION_END_REASON.ACCOUNT_DELETED
+): void => {
   if (!userId || !Types.ObjectId.isValid(String(userId))) return;
 
   runInBackground("end-all", async () => {
@@ -115,7 +118,7 @@ export const endSessionsForUser = (userId: unknown): void => {
         {
           $set: {
             status: SESSION_STATUS.ENDED,
-            endReason: SESSION_END_REASON.ACCOUNT_DELETED,
+            endReason: reason,
             logoutAt: now,
             durationSeconds: durationExpr(now),
           },

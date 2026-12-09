@@ -1,5 +1,6 @@
 import { StatusCodes } from "http-status-codes";
 import { User } from "../user/user.model";
+import { assertEditKeepsIdentityUnique } from "../user/identityGuard";
 import { APPROVE_STATUS, USER_ROLES, USER_STATUS } from "../../../enums/user";
 import ApiError from "../../../errors/ApiErrors";
 import QueryBuilder from "../../../utils/queryBuilder";
@@ -302,6 +303,9 @@ const updateMerchant = async (id: string, payload: Record<string, unknown>) => {
       payload.displayAddress = displayAddress;
     }
   }
+
+  // New email / phone must not belong to another account
+  await assertEditKeepsIdentityUnique(id, payload);
 
   const merchant = await User.findByIdAndUpdate(id, payload, {
     new: true,

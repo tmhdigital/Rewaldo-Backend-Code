@@ -5,6 +5,11 @@ import config from "../config";
 import { jwtHelper } from "./jwtHelper";
 import { User } from "../app/modules/user/user.model";
 import { logger } from "../shared/logger";
+import {
+  ACCOUNT_BLOCKED_MESSAGE,
+  isAccountBlocked,
+  sessionMatches,
+} from "../app/modules/auth/accountGuard";
 
 const MAX_SOCKET_CONNECTIONS_PER_USER = 3;
 
@@ -30,9 +35,23 @@ const socket = (io: Server) => {
         return socket.disconnect(true);
       }
 
-      const user = await User.findById(verifiedUser.id).select("socketIds");
+      const user = await User.findById(verifiedUser.id).select(
+        "socketIds sessionId isDeleted status"
+      );
       if (!user) {
         socket.emit("auth_error", "User not found");
+        return socket.disconnect(true);
+      }
+
+      // Same rules as the HTTP auth middleware: deleted / suspended / blocked
+      // accounts and tokens of an ended session (logout, login elsewhere,
+      // password reset) cannot connect.
+      if (isAccountBlocked(user as any)) {
+        socket.emit("auth_error", ACCOUNT_BLOCKED_MESSAGE);
+        return socket.disconnect(true);
+      }
+      if (!(await sessionMatches((verifiedUser as any).sessionId, (user as any).sessionId))) {
+        socket.emit("auth_error", "You are logged in from another device");
         return socket.disconnect(true);
       }
 

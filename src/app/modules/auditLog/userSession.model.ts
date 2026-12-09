@@ -14,6 +14,7 @@ export enum SESSION_END_REASON {
   NEW_LOGIN = "new_login", // app ek waqt mein ek hi device par login rakhti hai
   EXPIRED = "expired", // lambe arse tak koi activity nahi
   ACCOUNT_DELETED = "account_deleted",
+  PASSWORD_RESET = "password_reset", // password reset: sab devices logout
 }
 
 export interface IUserSession {

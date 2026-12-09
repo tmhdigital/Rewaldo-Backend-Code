@@ -10,6 +10,7 @@ import { USER_ROLES, USER_STATUS } from '../../../enums/user';
 import config from '../../../config';
 import { logger } from '../../../shared/logger';
 import { createLoginSession } from './login.service';
+import { reclaimUnverifiedAccount } from './socialReclaim.service';
 
 const APPLE_ISSUER = 'https://appleid.apple.com';
 const KEYS_TTL_MS = 6 * 60 * 60 * 1000;
@@ -188,7 +189,17 @@ export const appleLoginToDB = async ({
     }
   }
 
-  if (!user) {
+  if (user && !user.verified && !user.isDeleted) {
+    // Unverified signup with this email (never used, maybe a hijacker):
+    // remove what it entered and give the account to the Apple user
+    user = await reclaimUnverifiedAccount(user._id, {
+      provider: 'apple',
+      providerId: appleId,
+      firstName: firstName?.trim() || (user.email || email || '').split('@')[0] || 'User',
+      lastName: lastName?.trim() || undefined,
+    });
+    isFirstLogin = true;
+  } else if (!user) {
     if (!email) {
       throw new ApiError(
         StatusCodes.BAD_REQUEST,
@@ -223,10 +234,12 @@ export const appleLoginToDB = async ({
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Your account is not active.');
     }
 
-    // Auto-link: Apple has verified this email, so both login methods open this account
-    if (!user.appleId || !user.verified) {
+    // Auto-link a VERIFIED account (unverified ones were reclaimed above).
+    // It keeps its password and phone: the system cannot tell whether they
+    // belong to the real user or to someone else.
+    if (!user.appleId) {
       await User.findByIdAndUpdate(user._id, {
-        $set: { appleId, verified: true },
+        $set: { appleId },
         $addToSet: { authProviders: 'apple' },
       });
     }

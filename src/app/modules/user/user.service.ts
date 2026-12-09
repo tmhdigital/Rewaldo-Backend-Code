@@ -1,12 +1,8 @@
-import { APPROVE_STATUS, USER_ROLES, USER_STATUS } from "../../../enums/user";
 import { CreateUserPayload, IUser } from "./user.interface";
 import { JwtPayload } from "jsonwebtoken";
 import { User } from "./user.model";
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../../../errors/ApiErrors";
-import generateOTP from "../../../utils/generateOTP";
-import { emailHelper } from "../../../helpers/emailHelper";
-import { emailTemplate } from "../../../shared/emailTemplate";
 
 import unlinkFile from "../../../shared/unlinkFile";
 
@@ -15,14 +11,8 @@ import { Subscription } from "../subscription/subscription.model";
 // import { IPackage } from "../corePackage/corePackage.interface";
 import { DigitalCard, DigitalCardPromotion } from "../customer/digitalCard/digitalCard.model";
 
-import { createUniqueReferralId } from "../../../utils/generateReferralId";
 // import { sendOtp } from "../../../config/m3sms";
-import { sendOtp } from "../../../config/veevoTechOtp";
-import { generateCustomUserId } from "./user.utils";
-import { applyReferralToUser } from "./applyReferral";
-import { sendNotification } from "../../../helpers/notificationsHelper";
-import { NotificationType } from "../notification/notification.model";
-import { logger } from "../../../shared/logger";
+import { startSignupToDB } from "./signup.service";
 
 
 
@@ -32,105 +22,9 @@ import { logger } from "../../../shared/logger";
 //   isFreeTrial?: boolean;
 // }
 
-const createUserToDB = async (payload: CreateUserPayload): Promise<IUser> => {
-  // 1️⃣ Check if user exists
-  const isExitByEmail = await User.isExistUserByEmail(payload.email as string);
-  const isExitByPhone = await User.isExistUserByPhone(payload.phone as string);
-
-  // ✅ If verified user exists → throw error (same as old logic)
-  if ((isExitByEmail && isExitByEmail.verified) || (isExitByPhone && isExitByPhone.verified)) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, "User Already Exist");
-  }
-
-  let user: IUser | null = null;
-
-  // 2️⃣ Update existing user
-  if (isExitByEmail || isExitByPhone) {
-    const existingUser = isExitByEmail || isExitByPhone;
-    const userDoc = await User.findById(existingUser!._id);
-    if (!userDoc) {
-      throw new ApiError(StatusCodes.BAD_REQUEST, "Failed to update existing user");
-    }
-    Object.assign(userDoc, payload); // triggers isModified('password') correctly
-    user = await userDoc.save();
-  } else {
-    // 3️⃣ Create new user
-    const referenceId = await createUniqueReferralId();
-    const customUserId = await generateCustomUserId(payload.role as string);
-
-    const userData = {
-      ...payload,
-      referenceId,
-      customUserId,
-      status:
-        payload.role === USER_ROLES.MERCHANT
-          ? USER_STATUS.INACTIVE
-          : USER_STATUS.ACTIVE,
-      ...(payload.role === USER_ROLES.MERCHANT && {
-        approveStatus: APPROVE_STATUS.PENDING,
-      }),
-    };
-
-    user = await User.create(userData);
-    if (!user) {
-      throw new ApiError(StatusCodes.BAD_REQUEST, "Failed to create user");
-    }
-  }
-
-  // 4️⃣ Handle referral if exists
-  if (payload?.referredId && !user.referredInfo) {
-    await applyReferralToUser(user._id!, payload.referredId);
-  }
-
-  // 5️⃣ Generate OTP
-  const otp = generateOTP();
-  const otpPayload = {
-    code: otp,
-    expireAt: new Date(Date.now() + 3 * 60000), // 3 min
-  };
-
-  const authUpdate: Record<string, unknown> = {};
-  if (user.email) authUpdate["authentication.emailOTP"] = otpPayload;
-  if (user.phone) authUpdate["authentication.phoneOTP"] = otpPayload;
-
-  if (Object.keys(authUpdate).length > 0) {
-    await User.findByIdAndUpdate(user._id, { $set: authUpdate });
-  }
-
-  // 7️⃣ Send OTP to email in the BACKGROUND.
-  // Ye jaan boojh kar await NAHI kiya. Email/SMTP slow ya block ho to bhi
-  // signup response foran chala jaye. Warna app 60s baad "No Internet" dikhati hai.
-  if (user.email) {
-    const template = emailTemplate.createAccount({
-      name: user.firstName || "User",
-      otp,
-      email: user.email,
-    });
-    emailHelper
-      .sendEmail(template)
-      .catch((error) => logger.error("Failed to send signup email OTP", error));
-  }
-
-  // 8️⃣ Send OTP via VeevoTech API for phone in the BACKGROUND (await nahi).
-  if (user.phone) {
-    sendOtp(user.phone, otp.toString()).catch((error) =>
-      logger.error("Failed to send signup SMS OTP", error)
-    );
-  }
-
-  // 8️⃣ Notify Super Admin
-  const superAdmin = await User.findOne({ role: USER_ROLES.SUPER_ADMIN }).select("_id");
-  if (superAdmin) {
-    sendNotification({
-      userIds: [superAdmin._id.toString()],
-      title: "A new user has registered/updated",
-      body: `User ${user.firstName} has registered or updated with the role ${user.role}.`,
-      type: NotificationType.SYSTEM,
-    });
-  }
-
-  return user;
-};
+// Signup no longer writes to `users`: details wait in PendingSignup until the
+// OTP is verified (see signup.service.ts and verifyOtpToDB).
+const createUserToDB = (payload: CreateUserPayload) => startSignupToDB(payload);
 
 
 
