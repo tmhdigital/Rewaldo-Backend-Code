@@ -15,7 +15,7 @@ import { NotificationType } from "../notification/notification.model";
 import Referral from "../referral/referral.model";
 import { grantReferralBonusOnSubscription } from "../referral/referral.helper";
 import PointTransaction from "../pointTransaction/pointTransaction.model";
-import { sendPushNotification } from "../../../helpers/sendPushNotification";
+import { emitToUser } from "../../../helpers/socketEmitter";
 import { resolveNewSubscriptionPeriod } from "../../../helpers/subscriptionPeriod";
 
 // const createSalesRepData = async (user: JwtPayload, packageId: string) => {
@@ -342,7 +342,7 @@ const activateAccount = async (id: string) => {
   const subscription = await Subscription.create(subscriptionData);
 
  
-  const user = await User.findByIdAndUpdate(
+  await User.findByIdAndUpdate(
     salesRep.customerId,
     {
       subscription: SUBSCRIPTION_STATUS.ACTIVE,
@@ -359,13 +359,7 @@ const activateAccount = async (id: string) => {
   );
 
 
-  if (user?.fcmToken) {
-    await sendPushNotification(
-      user.fcmToken,
-      "Welcome to the app",
-      "You have successfully subscribed to our app. We are excited to have you on board!"
-    );
-  }
+  // sendNotification below saves it in the list AND pushes it
 
   await sendNotification({
     userIds: [salesRep.customerId.toString()],
@@ -375,7 +369,13 @@ const activateAccount = async (id: string) => {
   });
 
 
-  io.emit(`salesActivation::${salesRep.customerId.toString()}`, { status: "active" });
+  // Only to this customer's room (same event name as before, so old app
+  // versions keep working).
+  emitToUser(
+    salesRep.customerId,
+    `salesActivation::${salesRep.customerId.toString()}`,
+    { status: "active" }
+  );
 
   // 9️⃣ Referral Bonus Logic (20%)
   // Shared implementation — see referral.helper.ts

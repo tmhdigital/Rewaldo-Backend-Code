@@ -344,26 +344,6 @@ const getPromotionsByUserCategory = catchAsync(async (req: Request, res: Respons
 });
 
 
-const sendNotificationToCustomer = catchAsync(async (req: Request, res: Response) => {
-  // FIX: Spaces ka poora URL use karo
-  const attachment = getSingleFileUrl(req.files, "image");
-
-  const notificationData = {
-    ...req.body,
-    attachment,
-  };
-  const merchant = req.user as JwtPayload;
-  const data = await PromotionService.sendNotificationToCustomer(notificationData, merchant._id);
-
-  sendResponse(res, {
-    statusCode: StatusCodes.OK,
-    success: true,
-    message: "Promotion Notification sent successfully",
-    data: data,
-  });
-});
-
-
 const getCombinePromotionsForUser = catchAsync(async (req: Request, res: Response) => {
   const userId = (req.user as any)?._id;
   if (!userId) throw new ApiError(StatusCodes.UNAUTHORIZED, "User ID not found");
@@ -396,6 +376,5 @@ export const PromotionController = {
   getCombinePromotionsForUser,
 
   getAllPromotionsOfAMerchant,
-  sendNotificationToCustomer
 
 };

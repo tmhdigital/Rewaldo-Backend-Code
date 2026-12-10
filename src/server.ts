@@ -7,7 +7,8 @@ import { Server } from "socket.io";
 import seedSuperAdmin from "./DB";
 import { socketHelper } from "./helpers/socketHelper";
 import { startCronJobs, stopCronJobs } from "./cronJobs";
-import { cleanupStaleSockets } from "./utils/cleanupSocket";
+import { userRoom } from "./helpers/socketEmitter";
+import { migrateLegacyNotifications } from "./DB/migrateNotifications";
 import { validateEnv } from "./config/env.validation";
 import { connectRedis, pubClient, subClient } from "./config/redisClients";
 import { createAdapter } from "@socket.io/redis-adapter";
@@ -77,6 +78,15 @@ async function main() {
     // start cron jobs (guarded to run on one worker only — see file 09)
     await startCronJobs();
 
+    // One-time move of old notifications to the new model (runs in the
+    // background on the primary worker; a DB lock stops double runs).
+    const instance = process.env.NODE_APP_INSTANCE;
+    if (instance === undefined || instance === "0") {
+      migrateLegacyNotifications().catch((err) =>
+        logger.error("Notification migration crashed", err)
+      );
+    }
+
     const port =
       typeof config.port === "number"
         ? config.port
@@ -94,27 +104,50 @@ async function main() {
       cors: corsOptions,
     });
 
-    // ─── CHANGE (file 10): Redis already connected above; just attach ──
-    // the adapter. Guarded on isReady so a failed Redis connect above can't
-    // throw here.
-    if (process.env.REDIS_URL && pubClient.isReady && subClient.isReady) {
+    // ─── Socket.IO Redis adapter ───────────────────────────────────────
+    // PM2 runs 2 workers. Without the Redis adapter an event emitted on one
+    // worker never reaches a user connected to the other (about half of all
+    // live events lost). Attach it now if Redis is ready, otherwise as soon
+    // as it becomes ready, and say loudly that live events are unreliable
+    // until then.
+    let redisAdapterAttached = false;
+    const attachRedisAdapter = () => {
+      if (redisAdapterAttached) return;
+      if (!(pubClient.isReady && subClient.isReady)) return;
+
       io.adapter(createAdapter(pubClient, subClient));
+      redisAdapterAttached = true;
+
+      // Sockets that connected before the adapter was swapped lose their
+      // rooms: join them again.
+      for (const s of io.of("/").sockets.values()) {
+        const userId = s.data?.userId;
+        if (userId) s.join(userRoom(userId));
+        if (s.data?.merchantRoom) s.join(s.data.merchantRoom);
+      }
       logger.info("Socket.IO Redis adapter attached");
+    };
+
+    if (process.env.REDIS_URL) {
+      attachRedisAdapter();
+      if (!redisAdapterAttached) {
+        logger.error(
+          "Socket.IO Redis adapter NOT attached (Redis not ready). With more " +
+            "than one PM2 worker, live events will be lost until Redis is ready."
+        );
+        pubClient.on("ready", attachRedisAdapter);
+        subClient.on("ready", attachRedisAdapter);
+      }
+    } else if (process.env.NODE_APP_INSTANCE !== undefined) {
+      logger.error(
+        "REDIS_URL is not set but the app runs under PM2: live socket events " +
+          "will not reach users connected to another worker."
+      );
     }
 
     socketHelper.socket(io);
 
     global.io = io;
-
-    // cleanup interval (store reference for shutdown)
-    const cleanupInterval = setInterval(() => {
-      cleanupStaleSockets(io).catch((err) => {
-        logger.error("cleanupStaleSockets failed", {
-          error: err.message,
-          stack: err.stack,
-        });
-      });
-    }, 5 * 60 * 1000);
 
     // 🔥 GRACEFUL SHUTDOWN (SIGTERM)
     process.on("SIGTERM", async () => {
@@ -122,7 +155,6 @@ async function main() {
 
       try {
         stopCronJobs();
-        clearInterval(cleanupInterval);
 
         io.close(() => {
           logger.info("Socket server closed");

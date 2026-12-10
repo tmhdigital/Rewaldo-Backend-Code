@@ -11,6 +11,9 @@ router.post("/checkout", auth(USER_ROLES.MERCHANT,USER_ROLES.ADMIN_MERCHANT), me
 
 router.get("/pending-checkouts", auth(USER_ROLES.USER), merchantSellManagementController.getLastPendingSell);
 
+// Merchant / staff → status of one sale (pending, completed, rejected, expired)
+router.get("/status/:sellId", auth(USER_ROLES.MERCHANT,USER_ROLES.ADMIN_MERCHANT), merchantSellManagementController.getSellStatus);
+
 
 
 // Merchant → Request Approval

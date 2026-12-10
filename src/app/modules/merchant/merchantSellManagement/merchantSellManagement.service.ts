@@ -19,6 +19,9 @@ import {
 } from "../../customer/digitalCard/tierActivity";
 import ApiError from "../../../../errors/ApiErrors";
 import { StatusCodes } from "http-status-codes";
+import { emitToUser } from "../../../../helpers/socketEmitter";
+import { pushToUsers } from "../../../../helpers/pushHelper";
+import { logger } from "../../../../shared/logger";
 
 const checkout = async (
   merchantId: string,
@@ -227,24 +230,79 @@ const checkout = async (
   // ===============================
   // 📡 SOCKET
   // ===============================
-if (sell?.status === "pending") {
-  const io = (global as any).io;
+  if (sell?.status === "pending") {
+    const socketPayload = {
+      sellId: sell._id,
+      merchantId,
+      digitalCardCode,
+      pointRedeemed,
+      message: "Merchant requested checkout approval",
+    };
 
-  const socketPayload = {
-    sellId: sell._id,
-    merchantId,
-    digitalCardCode,
-    pointRedeemed,
-    message: "Merchant requested checkout approval",
-  };
+    // Same event name as before (old app versions listen to it), but sent
+    // only to this customer's own room instead of to every connected client.
+    emitToUser(sell.userId, `getApplyRequest::${sell.userId}`, socketPayload);
 
-  if (io) {
-    io.emit(`getApplyRequest::${sell.userId}`, socketPayload);
-
-  } 
-}
+    // Push as well, so a customer whose app is in the background still sees
+    // the request. The app shows the dialog when it is opened (it fetches
+    // the pending checkout), so the push only needs to bring them in.
+    notifyRedemptionRequestByPush(sell.userId, sell._id, pointRedeemed);
+  }
 
   return sell;
+};
+
+const notifyRedemptionRequestByPush = (
+  userId: Types.ObjectId | string,
+  sellId: Types.ObjectId | string,
+  pointRedeemed: number
+) => {
+  pushToUsers([userId], {
+    title: "Redemption Request",
+    body: `Merchant has requested to redeem ${pointRedeemed} points. Open the app to approve or decline.`,
+    data: { type: "redemption_request", sellId: sellId.toString() },
+  }).catch((err) => logger.error("Redemption request push failed", err));
+};
+
+/**
+ * Tells the merchant (and their staff, who share the merchant's room) that
+ * the customer answered a redemption request, so the "Waiting for approval"
+ * screen updates without a refresh.
+ */
+const emitSellStatus = (sell: any) => {
+  emitToUser(sell.merchantId, "sellStatus", {
+    sellId: sell._id.toString(),
+    status: sell.status,
+    totalBill: sell.totalBill,
+    discountedBill: sell.discountedBill,
+    pointRedeemed: sell.pointRedeemed,
+    pointsEarned: sell.pointsEarned,
+  });
+};
+
+/** Current status of one sale of this merchant (merchant app fallback when a socket event was missed). */
+const getSellStatusForMerchant = async (merchantId: string, sellId: string) => {
+  if (!Types.ObjectId.isValid(sellId)) return null;
+
+  const sell = await Sell.findOne({ _id: sellId, merchantId })
+    .select("status totalBill discountedBill pointRedeemed pointsEarned approvalExpiresAt")
+    .lean<any>();
+  if (!sell) return null;
+
+  // A pending request whose approval window has passed is treated as expired.
+  const expired =
+    sell.status === "pending" &&
+    sell.approvalExpiresAt &&
+    new Date(sell.approvalExpiresAt) < new Date();
+
+  return {
+    sellId: sell._id.toString(),
+    status: expired ? "expired" : sell.status,
+    totalBill: sell.totalBill,
+    discountedBill: sell.discountedBill,
+    pointRedeemed: sell.pointRedeemed,
+    pointsEarned: sell.pointsEarned,
+  };
 };
 
 
@@ -566,6 +624,7 @@ const approvePromotion = async (
   if (sell.approvalExpiresAt && sell.approvalExpiresAt < new Date()) {
     sell.status = "expired";
     await sell.save();
+    emitSellStatus(sell);
     throw new Error("Approval request expired (2 minutes)");
   }
 
@@ -627,6 +686,7 @@ const earned = Number(
 
   sell.status = "completed";
   await sell.save();
+  emitSellStatus(sell);
 
   return {
     sellId: sell._id,
@@ -691,6 +751,7 @@ const approvePromotionReject = async (
 
   sell.status = "rejected";
   await sell.save();
+  emitSellStatus(sell);
 
   return {
     sellId: sell._id,
@@ -1291,4 +1352,5 @@ export const SellService = {
   getRecentMerchantCustomersListFromDB,
   exportMerchantCustomersFromDB,
   getLastPendingSellFromDB,
+  getSellStatusForMerchant,
 };

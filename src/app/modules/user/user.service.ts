@@ -13,6 +13,7 @@ import { DigitalCard, DigitalCardPromotion } from "../customer/digitalCard/digit
 
 // import { sendOtp } from "../../../config/m3sms";
 import { startSignupToDB } from "./signup.service";
+import { releaseFcmTokenFromOtherUsers } from "../../../helpers/fcmTokenHelper";
 
 
 
@@ -101,6 +102,10 @@ const updateProfileToDB = async (
 
   if (payload.photo && isExistUser.photo) {
     unlinkFile(isExistUser.photo);
+  }
+
+  if (payload.fcmToken) {
+    await releaseFcmTokenFromOtherUsers(payload.fcmToken, _id);
   }
 
   try {

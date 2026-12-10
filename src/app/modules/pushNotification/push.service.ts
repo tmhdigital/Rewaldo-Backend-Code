@@ -2,20 +2,26 @@ import { Push } from "./push.model";
 import { IPushPayload} from "./push.interface";
 
 import { User } from "../user/user.model";
-import admin from "../../../config/firebase";
-import type { MulticastMessage } from "firebase-admin/messaging";
 import { DigitalCard } from "../customer/digitalCard/digitalCard.model";
-import { Types } from "mongoose";
 import { sendNotification } from "../../../helpers/notificationsHelper";
-import { removeInvalidFcmTokens } from "../../../helpers/removeInvalidFcmTokens";
-import { NotificationType } from "../notification/notification.model";
+import {
+  Notification,
+  NotificationSource,
+  NotificationType,
+} from "../notification/notification.model";
+import { logger } from "../../../shared/logger";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { MerchantCustomer } from "../merchant/merchantCustomer/merchantCustomer.model";
 
 
-// Send push (existing)
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const exactCI = (value: string) => ({ $regex: `^${escapeRegex(value)}$`, $options: "i" });
 
-
+/**
+ * Admin push. Every matching user gets it in their notification list
+ * (also users without a push token); users with a token also get the push.
+ * The notification is saved once (see notificationsHelper.ts).
+ */
 const sendNotificationToAllUsers = async (
   payload: IPushPayload,
   adminId: string
@@ -32,151 +38,74 @@ const sendNotificationToAllUsers = async (
   } = payload;
 
   try {
-
-
-
-    // 1️⃣ Fetch all users who have fcmToken
-    const allUsersWithToken = await User.find({
-      fcmToken: { $exists: true, $ne: null },
-    }).select("fcmToken _id role subscription status city country tier");
-
-   
-
-    // Check duplicate token in DB
-    const tokenMap: Record<string, number> = {};
-
-    allUsersWithToken.forEach((u: any) => {
-      if (!u.fcmToken) return;
-      tokenMap[u.fcmToken] = (tokenMap[u.fcmToken] || 0) + 1;
-    });
-
-
-
-  
-    // 2️⃣ Build filter
+    // Customers and merchants only (staff share their merchant's list;
+    // admins are not an audience of admin pushes).
     const userFilter: any = {
-      fcmToken: { $exists: true, $ne: null },
+      isDeleted: { $ne: true },
+      role:
+        sendType === "MERCHANT"
+          ? "MERCHANT"
+          : sendType === "USER"
+            ? "USER"
+            : { $in: ["USER", "MERCHANT"] },
     };
-
-    if (sendType === "MERCHANT") userFilter.role = "MERCHANT";
-    else if (sendType === "USER") userFilter.role = "USER";
 
     if (city && (sendType === "MERCHANT" || sendType === "USER")) {
-      userFilter.city = {
-        $regex: `^${city}$`,
-        $options: "i",
-      };
+      userFilter.city = exactCI(city);
     }
-
-    if (country) {
-      userFilter.country = {
-        $regex: `^${country}$`,
-        $options: "i",
-      };
-    }
-
+    if (country) userFilter.country = exactCI(country);
     if (tier) userFilter.tier = tier.toUpperCase();
+    if (subscriptionType) userFilter.subscription = exactCI(subscriptionType);
+    if (status) userFilter.status = exactCI(status);
 
-    if (subscriptionType) {
-      userFilter.subscription = {
-        $regex: `^${subscriptionType}$`,
-        $options: "i",
-      };
-    }
+    const users = await User.find(userFilter).select("_id").lean();
+    const userIds = users.map((u: any) => u._id);
 
-    if (status) {
-      userFilter.status = {
-        $regex: `^${status}$`,
-        $options: "i",
-      };
-    }
-
-    // 3️⃣ Fetch users after filter
-    const filteredUsers = await User.find(userFilter).select(
-      "_id firstName lastName fcmToken"
-    );
-
-    const tokenSet = new Set<string>();
-    const userIds: Types.ObjectId[] = [];
-
-    filteredUsers.forEach((u: any) => {
-      if (u.fcmToken) {
-        tokenSet.add(u.fcmToken);
-        userIds.push(u._id);
-      }
-    });
-
-    const tokens = Array.from(tokenSet);
-    // Firebase payload
-    // android/apns blocks: high priority + sound so the notification pops up
-    // (heads-up on Android, banner on iOS) instead of arriving silently.
-    const message: MulticastMessage = {
-      notification: {
-        title,
-        body,
-      },
-      android: {
-        priority: "high",
-        notification: { channelId: "high_importance_channel", sound: "default" },
-      },
-      apns: {
-        headers: { "apns-priority": "10" },
-        payload: { aps: { sound: "default" } },
-      },
-      tokens,
-    };
-
-
-
-    const response = await admin
-      .messaging()
-      .sendEachForMulticast(message);
-
-    await removeInvalidFcmTokens(tokens, response);
-
-
-
-    await sendNotification({
+    const result = await sendNotification({
       userIds,
       title,
       body,
       type: NotificationType.SYSTEM,
-      metadata: {
-        sentBy: adminId,
-      },
-      channel: {
-        socket: true,
-        push: false,
-      },
-    });
-
-
-
-    const successfulTokens: string[] = [];
-    const failedTokens: string[] = [];
-
-    response.responses.forEach((resp, idx) => {
-      if (resp.success) {
-        successfulTokens.push(tokens[idx]);
-      } else {
-        failedTokens.push(tokens[idx]);
-
-      }
+      metadata: { sentBy: adminId?.toString() },
+      source: NotificationSource.ADMIN_PUSH,
+      createdBy: adminId,
+      audience: { sendType, country, city, tier, subscriptionType, status },
     });
 
     return {
-      sentCount: response.successCount,
-      failedCount: response.failureCount,
-      successfulTokens,
-      failedTokens,
+      recipientCount: result?.recipientCount ?? 0,
+      sentCount: result?.push.successCount ?? 0,
+      failedCount: result?.push.failureCount ?? 0,
     };
-  } catch  {
+  } catch (err) {
+    logger.error("Admin push failed", err);
+    // eslint-disable-next-line preserve-caught-error -- logged above; keep the old generic message
     throw new Error("Failed to send push notification");
   }
 };
 
+/** Admin push history (newest first). */
+const getAdminPushHistory = async (query: Record<string, unknown>) => {
+  const limit = Math.min(Math.max(Number(query.limit) || 10, 1), 100);
+  const page = Math.max(Number(query.page) || 1, 1);
+  const filter = { source: NotificationSource.ADMIN_PUSH };
 
+  const [data, total] = await Promise.all([
+    Notification.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate("createdBy", "firstName lastName email")
+      .select("title body audience recipientCount pushSuccessCount pushFailureCount createdBy createdAt")
+      .lean(),
+    Notification.countDocuments(filter),
+  ]);
 
+  return {
+    data,
+    pagination: { total, limit, page, totalPage: Math.ceil(total / limit) },
+  };
+};
 
 const sendMerchantPromotion = async (payload: any, merchantId: string) => {
   const {
@@ -284,11 +213,9 @@ const sendMerchantPromotion = async (payload: any, merchantId: string) => {
   // ================= FILTER =================
   const merchantLocation = filters?.merchantLocation;
 
+  // Customers without a push token are kept: they still get the promotion
+  // in their notification list.
   const filtered = users.filter((u) => {
-    if (!u.fcmToken) {
-      return false;
-    }
-
     if (
       target?.type === "points" &&
       filters?.minPoints !== undefined &&
@@ -330,75 +257,28 @@ const sendMerchantPromotion = async (payload: any, merchantId: string) => {
 
   const uniqueUsers = Array.from(userMap.values());
 
-  // ================= 🔥 FIX 2: REMOVE DUPLICATE TOKENS =================
-  const tokenMap = new Map<string, any>();
+  const finalUserIds = uniqueUsers.map((u) => u.userId);
 
-  uniqueUsers.forEach((u) => {
-    if (u.fcmToken) {
-      tokenMap.set(u.fcmToken, u);
-    }
-  });
-
-  const finalUsers = Array.from(tokenMap.values());
-
-  const tokens = finalUsers.map((u) => u.fcmToken);
-  const finalUserIds = finalUsers.map((u) => u.userId);
-
-  
-
-  if (tokens.length === 0) {
+  if (finalUserIds.length === 0) {
     return { sentCount: 0, failedCount: 0, message: "No users matched" };
   }
 
-  // ================= FIREBASE =================
-  // FCM rejects the whole message if imageUrl is not an absolute https URL,
-  // so a bad/relative image only drops the picture, not the notification.
-  const imageUrl =
-    typeof image === "string" && /^https:\/\//i.test(image) ? image : undefined;
-
-  const firebaseMessage: MulticastMessage = {
-    notification: {
-      title,
-      body: message,
-      ...(imageUrl && { imageUrl }),
-    },
-    data: {
-      type: "promotion",
-      merchantId: merchantId.toString(),
-      // read by the customer app to show the image in foreground notifications
-      ...(imageUrl && { image: imageUrl }),
-    },
-    android: {
-      priority: "high",
-      notification: {
-        channelId: "high_importance_channel",
-        sound: "default",
-        ...(imageUrl && { imageUrl }),
-      },
-    },
-    apns: {
-      headers: { "apns-priority": "10" },
-      // mutableContent lets the iOS Notification Service Extension attach the image
-      payload: { aps: { mutableContent: true, sound: "default" } },
-      ...(imageUrl && { fcmOptions: { imageUrl } }),
-    },
-    tokens,
-  };
-
-  const response = await admin.messaging().sendEachForMulticast(firebaseMessage);
-
-  await removeInvalidFcmTokens(tokens, response);
-
-  // ================= SOCKET =================
-  await sendNotification({
+  // Saved once, sent live, pushed (image included when it is an https URL)
+  const result = await sendNotification({
     userIds: finalUserIds,
     title,
     body: message,
     type: NotificationType.PROMOTION,
-    metadata: { merchantId },
+    metadata: { merchantId: merchantId.toString() },
     attachments: image ? [image] : [],
-    channel: { socket: true, push: false },
+    source: NotificationSource.MERCHANT_PROMO,
+    createdBy: merchantId,
   });
+
+  const response = {
+    successCount: result?.push.successCount ?? 0,
+    failureCount: result?.push.failureCount ?? 0,
+  };
 
   // ================= DB =================
   const pushDoc = await Push.create({
@@ -449,6 +329,7 @@ function deg2rad(deg: number) {
 
 export const PushService = {
   sendNotificationToAllUsers,
+  getAdminPushHistory,
   sendMerchantPromotion
   // getAllPushesFromDB,
 };

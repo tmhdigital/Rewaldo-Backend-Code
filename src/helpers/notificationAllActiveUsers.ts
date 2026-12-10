@@ -25,5 +25,7 @@ export const notifyAllActiveUsers = async ({
         body,
         type,
         metadata,
+        // List + live only, no push (same as before)
+        channel: { push: false },
     });
 };

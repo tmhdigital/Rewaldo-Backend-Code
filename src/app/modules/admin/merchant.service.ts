@@ -10,7 +10,7 @@ import { NotificationType } from "../notification/notification.model";
 import { Types } from "mongoose";
 import { Favorite } from "../customer/favorite/favorite.model";
 import { Rating } from "../customer/rating/rating.model";
-import { sendPushNotification } from "../../../helpers/sendPushNotification";
+import { pushToUsers } from "../../../helpers/pushHelper";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { logger } from "../../../shared/logger";
 
@@ -332,15 +332,12 @@ const deleteMerchant = async (id: string) => {
   }
 
   //  Send push notification to merchant
-  if (merchant.fcmToken) {
-    await sendPushNotification(
-      merchant.fcmToken,
-      "Account Suspended",
-      "Your merchant account has been suspended by Admin."
-    );
-  } else {
-    logger.warn(`No FCM token for merchant skipping push notification`);
-  }
+  // Push only: the account is being removed, so no notification-list entry
+  await pushToUsers([merchant._id], {
+    title: "Account Suspended",
+    body: "Your merchant account has been suspended by Admin.",
+    type: NotificationType.SYSTEM,
+  });
 
   //  Notify Super Admin(s)
   const superAdmins = await User.find({
@@ -426,16 +423,7 @@ const updateMerchantApproveStatus = async (
   ).lean();
 
   if (approveStatus === APPROVE_STATUS.APPROVED) {
-    if (merchant.fcmToken) {
-      await sendPushNotification(
-        merchant.fcmToken,
-        "Account Approved",
-        "Your merchant account has been approved by Admin."
-      );
-    } else {
-      logger.warn(`No FCM token for merchant skipping approval push notification`);
-    }
-
+    // Saved in the merchant's list and pushed (one notification, not two)
     await sendNotification({
       userIds: [merchant._id],
       title: "Congratulations! Your account Approved",

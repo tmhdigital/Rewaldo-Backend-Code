@@ -6,8 +6,6 @@ import fileUploadHandler from "../../../middlewares/fileUploaderHandler";
 import auth from "../../../middlewares/auth";
 import { USER_ROLES } from "../../../../enums/user";
 
-import { PromotionValidations } from "./promotionMerchant.validation";
-import validateRequest from "../../../middlewares/validateRequest";
 
 
 const router = Router();
@@ -76,6 +74,5 @@ router.patch(
   auth(USER_ROLES.MERCHANT),
   PromotionController.togglePromotion
 );
-router.post("/send-notification", auth(USER_ROLES.MERCHANT), fileUploadHandler(), validateRequest(PromotionValidations.sendNotificationToCustomerZodSchema), PromotionController.sendNotificationToCustomer);
 
 export const PromoMerchantRoutes = router;

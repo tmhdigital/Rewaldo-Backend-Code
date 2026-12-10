@@ -25,6 +25,19 @@ const sendNotificationToAll = catchAsync(async (req, res) => {
 
 
 
+// Admin → history of sent admin pushes
+const getAdminPushHistory = catchAsync(async (req: Request, res: Response) => {
+  const result = await PushService.getAdminPushHistory(req.query);
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: "Push history fetched successfully",
+    data: result.data,
+    pagination: result.pagination,
+  });
+});
+
 const sendMerchantPromotion = catchAsync(async (req: Request, res: Response) => {
   const merchant = req.user as any;
   const merchantId = merchant._id;
@@ -98,6 +111,7 @@ const sendMerchantPromotion = catchAsync(async (req: Request, res: Response) => 
 
 export const PushController = {
   sendNotificationToAll,
+  getAdminPushHistory,
   sendMerchantPromotion
   //  getAllPushes 
   };

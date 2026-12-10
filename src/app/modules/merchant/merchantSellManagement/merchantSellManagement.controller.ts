@@ -567,6 +567,35 @@ const getLastPendingSell = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// Merchant → current status of one of its sales (fallback for the
+// "Waiting for approval" screen when a live socket event was missed)
+const getSellStatus = catchAsync(async (req: Request, res: Response) => {
+  const user = req.user as IUser;
+  const merchantId = user.isSubMerchant ? user.merchantId : user._id;
+
+  const data = merchantId
+    ? await SellService.getSellStatusForMerchant(
+        merchantId.toString(),
+        req.params.sellId
+      )
+    : null;
+
+  if (!data) {
+    return sendResponse(res, {
+      statusCode: StatusCodes.NOT_FOUND,
+      success: false,
+      message: "Sale not found",
+    });
+  }
+
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: "Sale status fetched successfully",
+    data,
+  });
+});
+
 export default {
   checkout,
   requestApproval,
@@ -580,5 +609,6 @@ export default {
   getUserFullTransactions,
   exportMerchantCustomersExcel,
   getLastPendingSell,
+  getSellStatus,
   // finalizeCheckout
 };

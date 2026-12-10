@@ -5,15 +5,13 @@ import { StatusCodes } from "http-status-codes";
 import { NotificationService } from "./notification.service";
 import { JwtPayload } from "jsonwebtoken";
 
+const baseUrlOf = (req: Request) => `${req.protocol}://${req.get("host")}`;
+
 const getMyNotification = catchAsync(async (req: Request, res: Response) => {
-  const user = req.user as any;
-
-  // ✅ Decide which ID to use for filtering
-  const filterId = user.isSubMerchant ? user.merchantId : user._id;
-
   const data = await NotificationService.getUserNotificationFromDB(
-    filterId,
-    req.query
+    req.user as JwtPayload,
+    req.query,
+    baseUrlOf(req)
   );
 
   sendResponse(res, {
@@ -25,24 +23,62 @@ const getMyNotification = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-
+// Read all. Response stays `data: true`: older app versions check exactly that.
 const readMyNotifications = catchAsync(async (req: Request, res: Response) => {
-  const user = req.user;
-  const data = await NotificationService.readUserNotificationToDB(
-    user as JwtPayload
-  );
+  await NotificationService.readUserNotificationToDB(req.user as JwtPayload);
 
   sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
     message: "Notification read successfully",
-    data: data,
+    data: true,
   });
 });
+
+const readSingleNotification = catchAsync(async (req: Request, res: Response) => {
+  const data = await NotificationService.readSingleNotificationToDB(
+    req.user as JwtPayload,
+    req.params.id
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: "Notification marked as read",
+    data,
+  });
+});
+
+const deleteSingleNotification = catchAsync(async (req: Request, res: Response) => {
+  const data = await NotificationService.deleteSingleNotificationToDB(
+    req.user as JwtPayload,
+    req.params.id
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: "Notification deleted successfully",
+    data,
+  });
+});
+
+const deleteAllNotifications = catchAsync(async (req: Request, res: Response) => {
+  const data = await NotificationService.deleteAllNotificationsToDB(
+    req.user as JwtPayload
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: "All notifications deleted successfully",
+    data,
+  });
+});
+
 const sendTestNotification = catchAsync(async (req: Request, res: Response) => {
-  const user = req.user;
   const data = await NotificationService.sendTestNotification(
-    user as JwtPayload
+    req.user as JwtPayload
   );
 
   sendResponse(res, {
@@ -54,9 +90,8 @@ const sendTestNotification = catchAsync(async (req: Request, res: Response) => {
 });
 
 const sendSalesRepActiveTestNotification = catchAsync(async (req: Request, res: Response) => {
-  const user = req.user;
   const data = await NotificationService.sendSalesRepActiveTestNotification(
-    user as JwtPayload
+    req.user as JwtPayload
   );
 
   sendResponse(res, {
@@ -67,19 +102,11 @@ const sendSalesRepActiveTestNotification = catchAsync(async (req: Request, res: 
   });
 });
 
-
 const getUnreadNotificationCount = catchAsync(
   async (req: Request, res: Response) => {
-    const user = req.user as any;
-
-    const filterId = user.isSubMerchant
-      ? user.merchantId
-      : user._id;
-
-    const count =
-      await NotificationService.getUnreadNotificationCountFromDB(
-        filterId
-      );
+    const count = await NotificationService.getUnreadNotificationCountFromDB(
+      req.user as JwtPayload
+    );
 
     sendResponse(res, {
       success: true,
@@ -91,10 +118,14 @@ const getUnreadNotificationCount = catchAsync(
     });
   }
 );
+
 export const NotificationController = {
   getMyNotification,
   readMyNotifications,
+  readSingleNotification,
+  deleteSingleNotification,
+  deleteAllNotifications,
   sendTestNotification,
   sendSalesRepActiveTestNotification,
-  getUnreadNotificationCount
+  getUnreadNotificationCount,
 };
