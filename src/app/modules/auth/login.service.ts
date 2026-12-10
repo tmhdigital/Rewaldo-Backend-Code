@@ -9,6 +9,7 @@ import { jwtHelper } from "../../../helpers/jwtHelper";
 import { User } from "../user/user.model"; // adjust import path as needed
 import { ILoginData } from "../../../types/auth";
 import { USER_STATUS } from "../../../enums/user";
+import { releaseFcmTokenFromOtherUsers } from "../../../helpers/fcmTokenHelper";
 
 const INVALID_CREDENTIALS = "Invalid email/phone or password.";
 
@@ -117,6 +118,7 @@ export const createLoginSession = async (user: any, fcmToken?: string) => {
     config.jwt.jwtRefreshExpiresIn as string
   );
 
+  await releaseFcmTokenFromOtherUsers(fcmToken, user._id);
   await User.findByIdAndUpdate(user._id, {
     sessionId: hashedSessionId,
     ...(fcmToken && { fcmToken }),

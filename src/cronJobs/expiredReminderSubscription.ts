@@ -57,8 +57,7 @@ export const expireReminderSubscriptionsJob = async () => {
           userIds: [sub.user],
           title,
           body,
-          type: NotificationType.MANUAL,
-          channel: { socket: true, push: false },
+          type: NotificationType.SUBSCRIPTION,
         });
       } catch (error) {
         logger.error(`Failed to send reminder notification to user ${sub.user}`, error);

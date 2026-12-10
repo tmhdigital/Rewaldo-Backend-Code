@@ -92,8 +92,7 @@ export const expireSubscriptionsJob = async () => {
           userIds: [sub.user],
           title: `Your Membership plan has been expired.`,
           body: `Your "${packageName}" Membership has expired. Please renew to continue enjoying our services.`,
-          type: NotificationType.SYSTEM,
-          channel: { socket: true, push: true },
+          type: NotificationType.SUBSCRIPTION,
         });
       } catch (error) {
         logger.error(`Failed to send expiry notification to user ${sub.user}`, error);

@@ -326,18 +326,6 @@ const getPopularMerchantsFromDB = async () => {
 };
 
 
-// TODO: this endpoint is currently a stub — it accepts data/merchantId but
-// never actually sends anything. Left as-is rather than guessing at the
-// intended notification-sending implementation.
-const sendNotificationToCustomer = async (_data: any, _merchantId: string) => {
-
-
-  return {
-    success: true,
-    message: "Notification sent successfully",
-  };
-};
-
 const getCombinePromotionsForUserFromDB = async (userId: string) => {
   const today = new Date();
   const dayMap = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -464,6 +452,5 @@ export const PromotionService = {
   getPromotionsByUserCategory,
   getAllPromotionsOfAMerchant,
   getPopularMerchantsFromDB,
-  sendNotificationToCustomer,
   getCombinePromotionsForUserFromDB,
 };

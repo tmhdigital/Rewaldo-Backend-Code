@@ -9,6 +9,8 @@ const router = express.Router();
 
 // Admin send push
 router.post("/admin/notify", auth(USER_ROLES.ADMIN,USER_ROLES.SUPER_ADMIN), PushController.sendNotificationToAll);
+// Admin push history
+router.get("/admin/history", auth(USER_ROLES.ADMIN,USER_ROLES.SUPER_ADMIN), PushController.getAdminPushHistory);
 // Merchant send promotion push
 router.post(
   "/merchant/notify",

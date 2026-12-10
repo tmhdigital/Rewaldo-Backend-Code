@@ -10,8 +10,7 @@ import {
   isAccountBlocked,
   sessionMatches,
 } from "../app/modules/auth/accountGuard";
-
-const MAX_SOCKET_CONNECTIONS_PER_USER = 3;
+import { userRoom } from "./socketEmitter";
 
 const socket = (io: Server) => {
   io.on("connection", async (socket: Socket) => {
@@ -36,7 +35,7 @@ const socket = (io: Server) => {
       }
 
       const user = await User.findById(verifiedUser.id).select(
-        "socketIds sessionId isDeleted status"
+        "sessionId isDeleted status isSubMerchant merchantId"
       );
       if (!user) {
         socket.emit("auth_error", "User not found");
@@ -58,43 +57,19 @@ const socket = (io: Server) => {
       // attach user info to socket (very important)
       socket.data.userId = verifiedUser.id;
 
-      const uniqueSocketIds = Array.from(
-        new Set([...(user.socketIds || []), socket.id])
-      );
-
-      if (uniqueSocketIds.length > MAX_SOCKET_CONNECTIONS_PER_USER) {
-        const excess = uniqueSocketIds.length - MAX_SOCKET_CONNECTIONS_PER_USER;
-        const staleSocketIds = uniqueSocketIds.slice(0, excess);
-        const keptSocketIds = uniqueSocketIds.slice(excess);
-
-        await User.findByIdAndUpdate(verifiedUser.id, {
-          socketIds: keptSocketIds,
-        });
-
-        staleSocketIds.forEach((staleSocketId) => {
-          const staleSocket = io.sockets.sockets.get(staleSocketId);
-          if (staleSocket) {
-            staleSocket.disconnect(true);
-            logger.info(
-              colors.yellow(
-                `Disconnected stale socket ${staleSocketId} for user ${verifiedUser.id}`
-              )
-            );
-          }
-        });
-      } else {
-        await User.findByIdAndUpdate(verifiedUser.id, {
-          $addToSet: { socketIds: socket.id },
-        });
+      // Rooms: the user's own room, and for merchant staff also the
+      // merchant's room (staff share the merchant's notifications and sales).
+      // Socket.IO removes a socket from its rooms by itself on disconnect.
+      const rooms = [userRoom(verifiedUser.id)];
+      if ((user as any).isSubMerchant && (user as any).merchantId) {
+        socket.data.merchantRoom = userRoom((user as any).merchantId);
+        rooms.push(socket.data.merchantRoom);
       }
+      await socket.join(rooms);
 
       logger.info(colors.blue(`User connected: ${verifiedUser.id}`));
 
-      socket.on("disconnect", async () => {
-        await User.findByIdAndUpdate(socket.data.userId, {
-          $pull: { socketIds: socket.id },
-        });
-
+      socket.on("disconnect", () => {
         logger.info(colors.red(`User disconnected: ${socket.data.userId}`));
       });
     } catch (error) {
