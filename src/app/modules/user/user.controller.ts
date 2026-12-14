@@ -11,6 +11,7 @@ import {
   applyWebsiteToPayload,
   WEBSITE_URL_MESSAGES,
 } from "../../../utils/websiteUrl";
+import { applyCityToPayload } from "../../../utils/city";
 import { USER_ROLES } from "../../../enums/user";
 import { auditLog, auditSnapshot } from "../auditLog/audit.helper";
 import { User } from "./user.model";
@@ -140,6 +141,9 @@ const createUser = catchAsync(
     // only drops keys that are not allowed at signup.
     const userData = pickFields(req.body, SIGNUP_FIELDS) as CreateUserPayload;
 
+    // City sirf backend ki list (utils/city.ts) se; sahi spelling save hoti hai.
+    applyCityToPayload(userData as Record<string, any>);
+
     // Only a PendingSignup is created here. The user, the signup audit log
     // and the referral are created after the OTP is verified (verifyOtp).
     const data = await UserService.createUserToDB(userData);
@@ -200,6 +204,9 @@ const updateProfile = catchAsync(
     // Yahan isliye ke body kabhi `data` JSON string mein aati hai aur
     // validateRequest parsed value wapas req.body mein nahi likhta.
     applyWebsiteToPayload(bodyData);
+
+    // City sirf backend ki list (utils/city.ts) se; sahi spelling save hoti hai.
+    applyCityToPayload(bodyData);
 
     // Merchant ka profile/shop form (businessName ke saath) bina website ke
     // save nahi hota. FCM token, location jaise chhote updates par lagu nahi.

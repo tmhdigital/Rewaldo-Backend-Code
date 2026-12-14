@@ -34,6 +34,7 @@ import { DisclaimerRoutes } from "../modules/disclaimer/disclaimer.route";
 import { TransactionRoute } from "../modules/transactionHistory/transaction.routes";
 import { AppFeedbackRoutes } from "../modules/appFeedback/appFeedback.routes";
 import { AppVersionRoutes } from "../modules/appVersion/appVersion.routes";
+import { LocationRoutes } from "../modules/location/location.routes";
 
 
 const router = express.Router();
@@ -53,6 +54,7 @@ const apiRoutes = [
 
   { path: "/history", route: TransactionRoute },
   { path: "/kuickpay", route: KuickpayRoutes },
+  { path: "/location", route: LocationRoutes },
   { path: "/merchant", route: DashboardMerchantRoutes },
   { path: "/merchant-customer", route: MerchantCustomerListRoutes },
   { path: "/merchant-user", route: MerchantUserManagement },

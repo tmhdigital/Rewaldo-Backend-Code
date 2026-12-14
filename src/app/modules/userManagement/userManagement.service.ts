@@ -13,6 +13,7 @@ import { generateCustomUserId } from "../user/user.utils";
 import { createUniqueReferralId } from "../../../utils/generateReferralId";
 import QueryBuilder from "../../../utils/queryBuilder";
 import { applyWebsiteToPayload } from "../../../utils/websiteUrl";
+import { applyCityToPayload } from "../../../utils/city";
 import { emailHelper } from "../../../helpers/emailHelper";
 import { emailTemplate } from "../../../shared/emailTemplate";
 import { assertEditKeepsIdentityUnique, assertEmailPhoneAvailable } from "../user/identityGuard";
@@ -25,6 +26,9 @@ const createUserToDB = async (payload: IUser, _creator?: any) => {
   if (!payload.email) throw new ApiError(400, "Email is required");
   if (!payload.phone) throw new ApiError(400, "Phone number is required");
   if (!payload.password) throw new ApiError(400, "Password is required");
+
+  // City sirf backend ki list (utils/city.ts) se
+  applyCityToPayload(payload as Record<string, any>);
 
   // ✅ Email / phone already used by another account?
   const identity = await assertEmailPhoneAvailable({ email: payload.email, phone: payload.phone });
@@ -98,6 +102,9 @@ const createMerchantToDB = async (payload: any, creatorUser: any) => {
 
   // Website / social link: wahi rule jo merchant ke apne profile par hai.
   applyWebsiteToPayload(payload, { allowEmpty: true });
+
+  // City sirf backend ki list (utils/city.ts) se
+  applyCityToPayload(payload);
 
   // ✅ Email / phone already used by another account?
   const identity = await assertEmailPhoneAvailable({ email: payload.email, phone: payload.phone });
@@ -208,6 +215,9 @@ const updateUserToDB = async (id: string, payload: Partial<IUser>) => {
     throw new ApiError(StatusCodes.NOT_FOUND, "User not found");
   }
 
+  // City sirf backend ki list (utils/city.ts) se
+  applyCityToPayload(payload as Record<string, any>);
+
   // password কখনো update হবে না
   if (payload.password) {
     delete payload.password;
@@ -299,6 +309,9 @@ const updateMerchant = async (
 ) => {
   // Website / social link: wahi rule jo merchant ke apne profile par hai.
   applyWebsiteToPayload(payload as Record<string, any>, { allowEmpty: true });
+
+  // City sirf backend ki list (utils/city.ts) se
+  applyCityToPayload(payload as Record<string, any>);
 
   // New email / phone must not belong to another account
   await assertEditKeepsIdentityUnique(id, payload as Record<string, any>);
