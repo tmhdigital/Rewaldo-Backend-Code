@@ -10,7 +10,7 @@ const BATCH_SIZE = 5000;
  * Deletes users' inbox rows (user_notifications) older than 6 months.
  * Users can no longer see them anyway (the list only shows 6 months).
  *
- * The notification itself (notification_messages: title, body, image,
+ * The notification itself (notifications: title, body, image,
  * push counts used by Push History) is NOT deleted.
  *
  * Deletes in batches so one big run does not hold the database for long.

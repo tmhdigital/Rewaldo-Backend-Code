@@ -75,7 +75,7 @@ const getUserNotificationFromDB = async (
       { $limit: limit },
       {
         $lookup: {
-          from: "notification_messages",
+          from: "notifications",
           localField: "notificationId",
           foreignField: "_id",
           as: "content",

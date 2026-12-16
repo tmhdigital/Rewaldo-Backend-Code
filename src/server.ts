@@ -8,7 +8,6 @@ import seedSuperAdmin from "./DB";
 import { socketHelper } from "./helpers/socketHelper";
 import { startCronJobs, stopCronJobs } from "./cronJobs";
 import { userRoom } from "./helpers/socketEmitter";
-import { migrateLegacyNotifications } from "./DB/migrateNotifications";
 import { validateEnv } from "./config/env.validation";
 import { connectRedis, pubClient, subClient } from "./config/redisClients";
 import { createAdapter } from "@socket.io/redis-adapter";
@@ -77,15 +76,6 @@ async function main() {
 
     // start cron jobs (guarded to run on one worker only — see file 09)
     await startCronJobs();
-
-    // One-time move of old notifications to the new model (runs in the
-    // background on the primary worker; a DB lock stops double runs).
-    const instance = process.env.NODE_APP_INSTANCE;
-    if (instance === undefined || instance === "0") {
-      migrateLegacyNotifications().catch((err) =>
-        logger.error("Notification migration crashed", err)
-      );
-    }
 
     const port =
       typeof config.port === "number"

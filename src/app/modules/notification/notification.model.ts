@@ -27,9 +27,8 @@ export enum NotificationSource {
 }
 
 /**
- * How long a notification stays in a user's list. Nothing is ever deleted
- * from the database: older notifications are only hidden from the list and
- * the unread count.
+ * How long a notification stays in a user's list. Older inbox rows are
+ * hidden, then deleted by the cleanup cron; the notification itself is kept.
  */
 export const NOTIFICATION_VISIBLE_MONTHS = 6;
 
@@ -68,7 +67,7 @@ const notificationSchema = new Schema<INotification, NotificationModel>(
     pushFailureCount: { type: Number, default: 0 },
     audience: { type: Schema.Types.Mixed },
   },
-  { timestamps: true, collection: "notification_messages" }
+  { timestamps: true, collection: "notifications" }
 );
 
 notificationSchema.index({ source: 1, createdAt: -1 });
@@ -94,8 +93,6 @@ const userNotificationSchema = new Schema<IUserNotification, UserNotificationMod
     // Soft delete: hidden from the user. The row itself is deleted by the
     // cleanup cron once it is older than 6 months (cleanupOldUserNotifications).
     deletedAt: { type: Date, default: null },
-    // _id of the old per-user notification this row was migrated from
-    legacyId: { type: Schema.Types.ObjectId },
   },
   { timestamps: true, collection: "user_notifications" }
 );
@@ -108,34 +105,8 @@ userNotificationSchema.index({ userId: 1, deletedAt: 1, createdAt: -1 });
 userNotificationSchema.index({ userId: 1, isRead: 1, deletedAt: 1, createdAt: -1 });
 // Cleanup cron: delete rows older than 6 months
 userNotificationSchema.index({ createdAt: 1 });
-// Migration: skip rows already migrated
-userNotificationSchema.index(
-  { legacyId: 1 },
-  { unique: true, partialFilterExpression: { legacyId: { $type: "objectId" } } }
-);
 
 export const UserNotification = model<IUserNotification, UserNotificationModel>(
   "UserNotification",
   userNotificationSchema
-);
-
-/* ------------------------------------------------------------------ */
-/* Legacy: the old collection with one full copy per user.              */
-/* Kept as it is (never deleted); read only by the one-time migration.  */
-/* ------------------------------------------------------------------ */
-const legacyNotificationSchema = new Schema(
-  {
-    userId: { type: Schema.Types.ObjectId, ref: "User" },
-    title: String,
-    body: String,
-    type: String,
-    isRead: Boolean,
-    attachments: [String],
-  },
-  { timestamps: true, collection: "notifications", strict: false }
-);
-
-export const LegacyNotification = model(
-  "LegacyNotification",
-  legacyNotificationSchema
 );
