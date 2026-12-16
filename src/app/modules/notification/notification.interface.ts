@@ -27,7 +27,6 @@ export interface IUserNotification {
   isRead: boolean;
   readAt?: Date | null;
   deletedAt?: Date | null;
-  legacyId?: Types.ObjectId;
   createdAt?: Date;
   updatedAt?: Date;
 }

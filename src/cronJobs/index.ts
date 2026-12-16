@@ -109,7 +109,7 @@ export const startCronJobs = () => {
     cronTasks.push(pendingSignupTask);
 
     // 🔹 Roz raat: 6 mahine purani user notification rows delete
-    //    (asal notification notification_messages mein rehti hai)
+    //    (asal notification notifications collection mein rehti hai)
     const notificationCleanupTask = cron.schedule("40 3 * * *", async () => {
       try {
         logger.info("[CRON] Old user notification cleanup started");

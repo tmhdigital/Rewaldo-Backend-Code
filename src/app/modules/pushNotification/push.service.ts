@@ -1,4 +1,3 @@
-import { Push } from "./push.model";
 import { IPushPayload} from "./push.interface";
 
 import { User } from "../user/user.model";
@@ -280,28 +279,9 @@ const sendMerchantPromotion = async (payload: any, merchantId: string) => {
     failureCount: result?.push.failureCount ?? 0,
   };
 
-  // ================= DB =================
-  const pushDoc = await Push.create({
-    title,
-    body: message,
-    state,
-    country,
-    city,
-    tier,
-    subscriptionType,
-    status: "sent",
-    createdBy: merchantId,
-    sentCount: response.successCount,
-    failedCount: response.failureCount,
-    mediaUrl: image,
-  });
-
-
-
   return {
     sentCount: response.successCount,
     failedCount: response.failureCount,
-    dbRecord: pushDoc,
   };
 };
 
