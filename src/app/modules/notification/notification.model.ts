@@ -91,7 +91,8 @@ const userNotificationSchema = new Schema<IUserNotification, UserNotificationMod
     },
     isRead: { type: Boolean, default: false },
     readAt: { type: Date, default: null },
-    // Soft delete: the row stays in the database, only hidden from the user
+    // Soft delete: hidden from the user. The row itself is deleted by the
+    // cleanup cron once it is older than 6 months (cleanupOldUserNotifications).
     deletedAt: { type: Date, default: null },
     // _id of the old per-user notification this row was migrated from
     legacyId: { type: Schema.Types.ObjectId },
@@ -105,6 +106,8 @@ userNotificationSchema.index({ userId: 1, notificationId: 1 }, { unique: true })
 userNotificationSchema.index({ userId: 1, deletedAt: 1, createdAt: -1 });
 // Unread count
 userNotificationSchema.index({ userId: 1, isRead: 1, deletedAt: 1, createdAt: -1 });
+// Cleanup cron: delete rows older than 6 months
+userNotificationSchema.index({ createdAt: 1 });
 // Migration: skip rows already migrated
 userNotificationSchema.index(
   { legacyId: 1 },

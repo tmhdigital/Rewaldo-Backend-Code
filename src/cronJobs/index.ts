@@ -21,6 +21,7 @@ import { expireSubscriptionsJob } from "./expiredSubscription";
 import { expireReminderSubscriptionsJob } from "./expiredReminderSubscription";
 import { expireSessionsJob } from "./expireSessions";
 import { cleanupPendingSignupsJob } from "./cleanupPendingSignups";
+import { cleanupOldUserNotificationsJob } from "./cleanupOldUserNotifications";
 
 export const cronTasks: cron.ScheduledTask[] = [];
 
@@ -106,6 +107,19 @@ export const startCronJobs = () => {
       }
     });
     cronTasks.push(pendingSignupTask);
+
+    // 🔹 Roz raat: 6 mahine purani user notification rows delete
+    //    (asal notification notification_messages mein rehti hai)
+    const notificationCleanupTask = cron.schedule("40 3 * * *", async () => {
+      try {
+        logger.info("[CRON] Old user notification cleanup started");
+        await cleanupOldUserNotificationsJob();
+        logger.info("[CRON] Old user notification cleanup finished");
+      } catch (error) {
+        logger.error("[CRON] Old user notification cleanup failed", error);
+      }
+    });
+    cronTasks.push(notificationCleanupTask);
     // ⚠️ Keep whatever other cron.schedule(...) calls you already had here,
     //    inside this same guarded block. (Times above are placeholders that
     //    match your original file — do not change them unless you intend to.)
