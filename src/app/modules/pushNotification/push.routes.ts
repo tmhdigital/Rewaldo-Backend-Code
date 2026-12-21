@@ -8,7 +8,13 @@ import fileUploadHandler from "../../middlewares/fileUploaderHandler";
 const router = express.Router();
 
 // Admin send push
-router.post("/admin/notify", auth(USER_ROLES.ADMIN,USER_ROLES.SUPER_ADMIN), PushController.sendNotificationToAll);
+// Optional image (field "image", JPG/PNG up to 5 MB), same upload as promos
+router.post(
+  "/admin/notify",
+  auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  fileUploadHandler(),
+  PushController.sendNotificationToAll
+);
 // Admin push history
 // Super Admin only (not Admin / View Admin)
 router.get("/admin/history", auth(USER_ROLES.SUPER_ADMIN), PushController.getAdminPushHistory);

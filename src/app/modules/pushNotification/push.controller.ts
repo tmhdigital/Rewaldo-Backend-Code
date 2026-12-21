@@ -9,9 +9,11 @@ import { getSingleFileUrl } from "../../../shared/getFilePath";
 
 
 const sendNotificationToAll = catchAsync(async (req, res) => {
+  // Sent as form data when there is an image (fields arrive as text)
+  const image = getSingleFileUrl(req.files, "image");
 
   const data = await PushService.sendNotificationToAllUsers(
-    req.body,
+    { ...req.body, image },
     (req.user as any)?._id
   );
 

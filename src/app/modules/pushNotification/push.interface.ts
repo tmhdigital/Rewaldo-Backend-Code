@@ -21,6 +21,7 @@ export interface IPushPayload {
   tier?: string;
   subscriptionType?: string;
   status?: string;
-  city?: string; 
-  mediaUrl?: string; 
+  city?: string;
+  /** Public https URL of the uploaded image (optional). */
+  image?: string;
 }
