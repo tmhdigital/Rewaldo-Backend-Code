@@ -25,16 +25,17 @@ const sendNotificationToAllUsers = async (
   payload: IPushPayload,
   adminId: string
 ) => {
-  const {
-    sendType,
-    title,
-    body,
-    country,
-    tier,
-    subscriptionType,
-    status,
-    city,
-  } = payload;
+  const { sendType, title, body, image } = payload;
+  // "all" / empty means no filter. Tier is not used: users have no tier
+  // field, so a tier filter matched nobody.
+  const pick = (v?: string) =>
+    typeof v === "string" && v.trim() && v.trim().toLowerCase() !== "all"
+      ? v.trim()
+      : undefined;
+  const country = pick(payload.country);
+  const city = pick(payload.city);
+  const subscriptionType = pick(payload.subscriptionType);
+  const status = pick(payload.status);
 
   try {
     // Customers and merchants only (staff share their merchant's list;
@@ -49,11 +50,9 @@ const sendNotificationToAllUsers = async (
             : { $in: ["USER", "MERCHANT"] },
     };
 
-    if (city && (sendType === "MERCHANT" || sendType === "USER")) {
-      userFilter.city = exactCI(city);
-    }
+    // Same filters for All, Customers and Merchants
     if (country) userFilter.country = exactCI(country);
-    if (tier) userFilter.tier = tier.toUpperCase();
+    if (city) userFilter.city = exactCI(city);
     if (subscriptionType) userFilter.subscription = exactCI(subscriptionType);
     if (status) userFilter.status = exactCI(status);
 
@@ -66,9 +65,11 @@ const sendNotificationToAllUsers = async (
       body,
       type: NotificationType.SYSTEM,
       metadata: { sentBy: adminId?.toString() },
+      // Saved and sent in the push (Android + iOS) when given
+      attachments: image ? [image] : [],
       source: NotificationSource.ADMIN_PUSH,
       createdBy: adminId,
-      audience: { sendType, country, city, tier, subscriptionType, status },
+      audience: { sendType, country, city, subscriptionType, status },
     });
 
     return {
@@ -95,7 +96,7 @@ const getAdminPushHistory = async (query: Record<string, unknown>) => {
       .skip((page - 1) * limit)
       .limit(limit)
       .populate("createdBy", "firstName lastName email")
-      .select("title body audience recipientCount pushSuccessCount pushFailureCount createdBy createdAt")
+      .select("title body attachments audience recipientCount pushSuccessCount pushFailureCount createdBy createdAt")
       .lean(),
     Notification.countDocuments(filter),
   ]);
