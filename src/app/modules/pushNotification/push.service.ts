@@ -1,25 +1,72 @@
-import { IPushPayload} from "./push.interface";
+import { StatusCodes } from "http-status-codes";
+import { IPushPayload } from "./push.interface";
 
 import { User } from "../user/user.model";
 import { DigitalCard } from "../customer/digitalCard/digitalCard.model";
-import { sendNotification } from "../../../helpers/notificationsHelper";
+import { sendNotificationStrict } from "../../../helpers/notificationsHelper";
 import {
   Notification,
   NotificationSource,
   NotificationType,
 } from "../notification/notification.model";
 import { logger } from "../../../shared/logger";
-import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { MerchantCustomer } from "../merchant/merchantCustomer/merchantCustomer.model";
-
+import ApiError from "../../../errors/ApiErrors";
+import config from "../../../config";
+import {
+  claimPush,
+  pushDedupeKey,
+  releasePush,
+  PUSH_DUPLICATE_WINDOW_SECONDS,
+} from "../../../helpers/pushDedupe";
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const exactCI = (value: string) => ({ $regex: `^${escapeRegex(value)}$`, $options: "i" });
 
+const duplicateError = () =>
+  new ApiError(
+    StatusCodes.CONFLICT,
+    `This notification was just sent. The same notification can be sent again after ${Math.ceil(
+      PUSH_DUPLICATE_WINDOW_SECONDS / 60
+    )} minutes.`
+  );
+
+const hostOf = (url?: string) => {
+  if (!url) return undefined;
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).host.toLowerCase();
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Hosts our own uploads are served from (DigitalOcean Spaces CDN and the
+ * bucket's origin). A merchant may only use an image link from these.
+ */
+const trustedImageHosts = () => {
+  const hosts = new Set<string>();
+  const cdn = hostOf(config.spaces?.cdnUrl);
+  if (cdn) hosts.add(cdn);
+  const endpoint = hostOf(config.spaces?.endpoint);
+  if (endpoint && config.spaces?.bucket) {
+    hosts.add(`${config.spaces.bucket}.${endpoint}`.toLowerCase());
+  }
+  return hosts;
+};
+
+/** Returns the link when it is an https link to our own uploads, else undefined. */
+export const trustedPushImage = (url?: string | null) => {
+  if (typeof url !== "string" || !/^https:\/\//i.test(url.trim())) return undefined;
+  const host = hostOf(url.trim());
+  return host && trustedImageHosts().has(host) ? url.trim() : undefined;
+};
+
 /**
  * Admin push. Every matching user gets it in their notification list
  * (also users without a push token); users with a token also get the push.
- * The notification is saved once (see notificationsHelper.ts).
+ * The notification is saved once and delivered in the background queue
+ * (see notificationsHelper.ts / notificationQueue.ts).
  */
 const sendNotificationToAllUsers = async (
   payload: IPushPayload,
@@ -36,6 +83,21 @@ const sendNotificationToAllUsers = async (
   const city = pick(payload.city);
   const subscriptionType = pick(payload.subscriptionType);
   const status = pick(payload.status);
+
+  // Same admin + same content + same audience within a few minutes = duplicate
+  const dedupeKey = pushDedupeKey({
+    kind: "admin",
+    adminId: adminId?.toString(),
+    sendType,
+    title,
+    body,
+    image,
+    country,
+    city,
+    subscriptionType,
+    status,
+  });
+  if (!(await claimPush(dedupeKey))) throw duplicateError();
 
   try {
     // Customers and merchants only (staff share their merchant's list;
@@ -59,7 +121,7 @@ const sendNotificationToAllUsers = async (
     const users = await User.find(userFilter).select("_id").lean();
     const userIds = users.map((u: any) => u._id);
 
-    const result = await sendNotification({
+    const result = await sendNotificationStrict({
       userIds,
       title,
       body,
@@ -72,12 +134,19 @@ const sendNotificationToAllUsers = async (
       audience: { sendType, country, city, subscriptionType, status },
     });
 
+    // Nobody matched: nothing was sent, so the same push may be retried
+    if (!result) await releasePush(dedupeKey);
+
     return {
       recipientCount: result?.recipientCount ?? 0,
+      // When queued, the real counts appear in the push history as the
+      // background worker sends.
       sentCount: result?.push.successCount ?? 0,
       failedCount: result?.push.failureCount ?? 0,
+      queued: result?.queued ?? false,
     };
   } catch (err) {
+    await releasePush(dedupeKey);
     logger.error("Admin push failed", err);
     // eslint-disable-next-line preserve-caught-error -- logged above; keep the old generic message
     throw new Error("Failed to send push notification");
@@ -107,183 +176,132 @@ const getAdminPushHistory = async (query: Record<string, unknown>) => {
   };
 };
 
+/** True when the user has a real saved location (not missing, not the [0,0] default). */
+const hasRealLocation = (location: any) => {
+  const coords = location?.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return false;
+  const [lng, lat] = coords.map(Number);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+  return !(lng === 0 && lat === 0);
+};
+
 const sendMerchantPromotion = async (payload: any, merchantId: string) => {
-  const {
+  const { title, message, image, target, filters } = payload;
+
+  // Same merchant + same content + same filters within a few minutes = duplicate
+  const dedupeKey = pushDedupeKey({
+    kind: "merchant",
+    merchantId: merchantId?.toString(),
     title,
     message,
     image,
-    target,
-    filters,
-    state,
-    country,
-    city,
-    tier,
-    subscriptionType,
-  } = payload;
+    segment: filters?.segment,
+    minPoints: filters?.minPoints,
+    radius: Number.isFinite(filters?.radius) ? filters.radius : "any",
+    location: filters?.merchantLocation?.coordinates ?? null,
+  });
+  if (!(await claimPush(dedupeKey))) throw duplicateError();
 
+  try {
+    let users: { userId: any; location: any; availablePoints: number }[] = [];
+    const allCustomer = filters?.segment === "all_customer";
 
+    // ================= FETCH USERS =================
+    if (allCustomer) {
+      // Every customer with this merchant's card. (Only points and location
+      // are used below, so no sales are loaded.)
+      const cards = await DigitalCard.find({ merchantId })
+        .populate("userId", "location")
+        .select("userId availablePoints")
+        .lean();
 
-  let users: any[] = [];
-  const allCustomer = filters?.segment === "all_customer";
-
-  // ================= FETCH USERS =================
-  if (allCustomer) {
-    const cards = await DigitalCard.find({ merchantId })
-      .populate("userId", "fcmToken location createdAt isVIP")
-      .select("userId availablePoints")
-      .lean();
-
-    const userIds = cards.map((c: any) => c.userId?._id).filter(Boolean);
-
-    const sells = await Sell.find({
-      merchantId,
-      userId: { $in: userIds },
-      status: "completed",
-    }).lean();
-
-    const sellMap: Record<string, any[]> = {};
-    sells.forEach((sell: any) => {
-      const uid = sell.userId.toString();
-      if (!sellMap[uid]) sellMap[uid] = [];
-      sellMap[uid].push(sell);
-    });
-
-    const now = new Date();
-    const last6Months = new Date(now.getTime() - 6 * 30 * 24 * 60 * 60 * 1000);
-    const avgSpend = 1000;
-
-    users = cards
-      .map((c: any) => {
-        const user = c.userId;
-        if (!user) return null;
-
-        const userId = user._id.toString();
-        const userSells = sellMap[userId] || [];
-
-        const totalSpend = userSells.reduce(
-          (sum, s) => sum + (s.discountedBill || 0),
-          0
-        );
-
-        const last6MonthsPurchases = userSells.filter(
-          (s) => new Date(s.createdAt) >= last6Months
-        ).length;
-
-        let segment = "new_customer";
-        if (last6MonthsPurchases >= 20 || totalSpend >= 3 * avgSpend)
-          segment = "vip_customer";
-        else if (last6MonthsPurchases >= 5 || totalSpend >= 1.5 * avgSpend)
-          segment = "loyal_customer";
-        else if (userSells.length >= 2)
-          segment = "returning_customer";
-
-        return {
-          userId: user._id,
-          fcmToken: user.fcmToken,
-          location: user.location,
+      users = cards
+        .filter((c: any) => c.userId)
+        .map((c: any) => ({
+          userId: c.userId._id,
+          location: c.userId.location,
           availablePoints: c.availablePoints ?? 0,
-          segment,
-        };
+        }));
+    } else {
+      const merchantCustomers = await MerchantCustomer.find({
+        merchantId,
+        segment: filters.segment,
       })
-      .filter(Boolean);
-  } else {
-    const merchantCustomers = await MerchantCustomer.find({
-      merchantId,
-      segment: filters.segment,
-    })
-      .populate("customerId", "fcmToken location createdAt isVIP")
-      .select("customerId points segment")
-      .lean();
+        .populate("customerId", "location")
+        .select("customerId points segment")
+        .lean();
 
-    users = merchantCustomers
-      .map((mc: any) => {
-        if (!mc.customerId) return null;
-
-        return {
+      users = merchantCustomers
+        .filter((mc: any) => mc.customerId)
+        .map((mc: any) => ({
           userId: mc.customerId._id,
-          fcmToken: mc.customerId.fcmToken,
           location: mc.customerId.location,
           availablePoints: mc.points ?? 0,
-          segment: mc.segment,
-        };
-      })
-      .filter(Boolean);
+        }));
+    }
+
+    // ================= FILTER =================
+    const merchantLocation = filters?.merchantLocation;
+    const radius = Number(filters?.radius);
+    const radiusActive =
+      Number.isFinite(radius) && radius > 0 && hasRealLocation(merchantLocation);
+
+    // Customers without a push token are kept: they still get the promotion
+    // in their notification list.
+    const filtered = users.filter((u) => {
+      if (
+        target?.type === "points" &&
+        Number.isFinite(filters?.minPoints) &&
+        u.availablePoints < filters.minPoints
+      ) {
+        return false;
+      }
+
+      if (radiusActive) {
+        // Unknown location: we cannot say the customer is nearby
+        if (!hasRealLocation(u.location)) return false;
+
+        const [lng1, lat1] = u.location.coordinates;
+        const [lng2, lat2] = merchantLocation.coordinates;
+        if (getDistanceFromLatLonInKm(lat1, lng1, lat2, lng2) > radius) return false;
+      }
+
+      return true;
+    });
+
+    // ================= REMOVE DUPLICATE USERS =================
+    const finalUserIds = Array.from(
+      new Map(filtered.map((u) => [u.userId.toString(), u.userId])).values()
+    );
+
+    if (finalUserIds.length === 0) {
+      await releasePush(dedupeKey);
+      return { sentCount: 0, failedCount: 0, message: "No users matched" };
+    }
+
+    // Saved once, then delivered in the background (image included when it
+    // is an https URL)
+    const result = await sendNotificationStrict({
+      userIds: finalUserIds,
+      title,
+      body: message,
+      type: NotificationType.PROMOTION,
+      metadata: { merchantId: merchantId.toString() },
+      attachments: image ? [image] : [],
+      source: NotificationSource.MERCHANT_PROMO,
+      createdBy: merchantId,
+    });
+
+    return {
+      sentCount: result?.push.successCount ?? 0,
+      failedCount: result?.push.failureCount ?? 0,
+      recipientCount: result?.recipientCount ?? 0,
+      queued: result?.queued ?? false,
+    };
+  } catch (err) {
+    await releasePush(dedupeKey);
+    throw err;
   }
-
-  // ================= FILTER =================
-  const merchantLocation = filters?.merchantLocation;
-
-  // Customers without a push token are kept: they still get the promotion
-  // in their notification list.
-  const filtered = users.filter((u) => {
-    if (
-      target?.type === "points" &&
-      filters?.minPoints !== undefined &&
-      u.availablePoints < filters.minPoints
-    ) {
-      return false;
-    }
-
-    if (
-      typeof filters?.radius === "number" &&
-      merchantLocation?.coordinates &&
-      u.location?.coordinates
-    ) {
-      const [lng1, lat1] = u.location.coordinates;
-      const [lng2, lat2] = merchantLocation.coordinates;
-
-      const distance = getDistanceFromLatLonInKm(
-        lat1,
-        lng1,
-        lat2,
-        lng2
-      );
-
-      if (distance > filters.radius) return false;
-    }
-
-    return true;
-  });
-
-  // ================= 🔥 FIX 1: REMOVE DUPLICATE USERS =================
-  const userMap = new Map<string, any>();
-
-  filtered.forEach((u) => {
-    const key = u.userId.toString();
-    if (!userMap.has(key)) {
-      userMap.set(key, u);
-    }
-  });
-
-  const uniqueUsers = Array.from(userMap.values());
-
-  const finalUserIds = uniqueUsers.map((u) => u.userId);
-
-  if (finalUserIds.length === 0) {
-    return { sentCount: 0, failedCount: 0, message: "No users matched" };
-  }
-
-  // Saved once, sent live, pushed (image included when it is an https URL)
-  const result = await sendNotification({
-    userIds: finalUserIds,
-    title,
-    body: message,
-    type: NotificationType.PROMOTION,
-    metadata: { merchantId: merchantId.toString() },
-    attachments: image ? [image] : [],
-    source: NotificationSource.MERCHANT_PROMO,
-    createdBy: merchantId,
-  });
-
-  const response = {
-    successCount: result?.push.successCount ?? 0,
-    failureCount: result?.push.failureCount ?? 0,
-  };
-
-  return {
-    sentCount: response.successCount,
-    failedCount: response.failureCount,
-  };
 };
 
 function getDistanceFromLatLonInKm(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -303,14 +321,8 @@ function deg2rad(deg: number) {
   return deg * (Math.PI / 180);
 }
 
-
-
-
-
-
 export const PushService = {
   sendNotificationToAllUsers,
   getAdminPushHistory,
-  sendMerchantPromotion
-  // getAllPushesFromDB,
+  sendMerchantPromotion,
 };

@@ -42,7 +42,7 @@ export const apiLimiter = rateLimit({
 // Built lazily on the first request: routes load before Redis connects
 // (server.ts), so building at import time would always get the in-memory
 // store. The shared Redis store keeps one count across PM2 workers.
-const lazyLimiter = (build: () => RequestHandler): RequestHandler => {
+export const lazyLimiter = (build: () => RequestHandler): RequestHandler => {
   let instance: RequestHandler | null = null;
   return (req, res, next) => {
     if (!instance) instance = build();
@@ -112,3 +112,67 @@ export const authIpLimiter = lazyLimiter(() =>
 
 /** Both auth limiters, for public login / OTP / signup routes. */
 export const authRateLimit: RequestHandler[] = [authIpLimiter, authLimiter];
+
+// ── Push notification limiters ─────────────────────────────────────────
+// Keyed on the logged-in user (run them AFTER auth), so one merchant cannot
+// spam their customers and staff behind one IP do not block each other.
+// Requests that fail (400 bad input, 409 duplicate, ...) are not counted.
+// Limits can be changed with env variables without a code change.
+const positiveEnv = (name: string, fallback: number) => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+const userKey = (req: Request) => {
+  const id = (req as any).user?._id ?? (req as any).user?.id;
+  return id ? `u:${String(id)}` : `ip:${ipKeyGenerator(req.ip ?? "")}`;
+};
+
+const TOO_MANY_PUSHES = {
+  success: false,
+  message: "Too many notifications sent. Please try again later.",
+};
+
+const pushLimiter = (prefix: string, windowMs: number, max: number) =>
+  lazyLimiter(() =>
+    rateLimit({
+      windowMs,
+      max,
+      standardHeaders: true,
+      legacyHeaders: false,
+      store: createRedisStore(prefix),
+      passOnStoreError: true,
+      skipFailedRequests: true,
+      validate: { creationStack: false },
+      keyGenerator: userKey,
+      message: TOO_MANY_PUSHES,
+    })
+  );
+
+/** Merchant promotion push: per hour + daily quota (default 10 / hour, 30 / day). */
+export const merchantPushRateLimit: RequestHandler[] = [
+  pushLimiter(
+    "rl:push-merchant-hour:",
+    60 * 60 * 1000,
+    positiveEnv("MERCHANT_PUSH_HOURLY_LIMIT", 10)
+  ),
+  pushLimiter(
+    "rl:push-merchant-day:",
+    24 * 60 * 60 * 1000,
+    positiveEnv("MERCHANT_PUSH_DAILY_LIMIT", 30)
+  ),
+];
+
+/** Admin broadcast push (default 30 / hour per admin). */
+export const adminPushRateLimit = pushLimiter(
+  "rl:push-admin-hour:",
+  60 * 60 * 1000,
+  positiveEnv("ADMIN_PUSH_HOURLY_LIMIT", 30)
+);
+
+/** Test notification endpoints (non-production only): 10 / minute. */
+export const testNotificationRateLimit = pushLimiter(
+  "rl:push-test:",
+  60 * 1000,
+  10
+);

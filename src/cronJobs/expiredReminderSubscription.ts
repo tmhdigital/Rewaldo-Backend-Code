@@ -31,6 +31,10 @@ export const expireReminderSubscriptionsJob = async () => {
       return true;
     });
 
+    // Same text = same notification: users are grouped by (package, days
+    // left) and each group is sent once, instead of one send per user.
+    const groups = new Map<string, { title: string; body: string; userIds: any[] }>();
+
     for (const sub of currentSubscriptions) {
 
       const endDate = sub.currentPeriodEnd as Date;
@@ -50,17 +54,26 @@ export const expireReminderSubscriptionsJob = async () => {
       const title = `Your "${packageName}" Membership expires in ${remainingDays} ${dayLabel}`;
       const body = `Hello! Your "${packageName}" Membership will expire in ${remainingDays} ${dayLabel}.`;
 
-      // Isolate each send so one failure doesn't stop reminders for the rest
-      // of today's batch.
+      const key = `${packageName}|${remainingDays}`;
+      if (!groups.has(key)) groups.set(key, { title, body, userIds: [] });
+      groups.get(key)!.userIds.push(sub.user);
+    }
+
+    // Isolate each send so one failure doesn't stop reminders for the rest
+    // of today's batch.
+    for (const group of groups.values()) {
       try {
         await sendNotification({
-          userIds: [sub.user],
-          title,
-          body,
+          userIds: group.userIds,
+          title: group.title,
+          body: group.body,
           type: NotificationType.SUBSCRIPTION,
         });
       } catch (error) {
-        logger.error(`Failed to send reminder notification to user ${sub.user}`, error);
+        logger.error(
+          `Failed to send reminder notification "${group.title}" (${group.userIds.length} users)`,
+          error
+        );
       }
     }
   } catch (error) {

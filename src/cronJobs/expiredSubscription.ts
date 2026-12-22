@@ -80,22 +80,32 @@ export const expireSubscriptionsJob = async () => {
     }
 
     // 🔹 Send notifications — same scoping as the User-flag update above.
-    // Sent per-subscription (not batched) since each user's package name differs.
-    // Each send is isolated: these subscriptions are already flipped to
-    // "expired" above, so tomorrow's cron won't retry them — one failed send
-    // must not stop the rest of the batch from being notified.
+    // Users are grouped by package name (the only part of the text that
+    // differs), so it is one notification per package instead of one per
+    // user. Each group is isolated: these subscriptions are already flipped
+    // to "expired" above, so tomorrow's cron won't retry them — one failed
+    // send must not stop the rest from being notified.
+    const usersByPackage = new Map<string, any[]>();
     for (const sub of currentPlanExpirations) {
       auditMembershipExpired(sub as any);
       const packageName = (sub.package as any)?.title || "Membership";
+      if (!usersByPackage.has(packageName)) usersByPackage.set(packageName, []);
+      usersByPackage.get(packageName)!.push(sub.user);
+    }
+
+    for (const [packageName, userIds] of usersByPackage) {
       try {
         await sendNotification({
-          userIds: [sub.user],
+          userIds,
           title: `Your Membership plan has been expired.`,
           body: `Your "${packageName}" Membership has expired. Please renew to continue enjoying our services.`,
           type: NotificationType.SUBSCRIPTION,
         });
       } catch (error) {
-        logger.error(`Failed to send expiry notification to user ${sub.user}`, error);
+        logger.error(
+          `Failed to send expiry notification for "${packageName}" (${userIds.length} users)`,
+          error
+        );
       }
     }
 

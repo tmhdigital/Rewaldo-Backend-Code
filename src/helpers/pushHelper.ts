@@ -34,6 +34,71 @@ const SETTING_BY_TYPE: Partial<Record<NotificationType, string>> = {
 const FCM_BATCH = 500; // FCM multicast limit
 const ID_BATCH = 1000;
 
+/** FCM errors that are temporary: the same token is tried again. */
+export const RETRYABLE_FCM_CODES = new Set([
+  "messaging/unavailable",
+  "messaging/internal-error",
+  "messaging/server-unavailable",
+  "messaging/quota-exceeded",
+  "messaging/message-rate-exceeded",
+]);
+
+/** Waits before each retry (tests set these to 0). */
+export const pushRetryConfig = { delaysMs: [1000, 3000] };
+
+const sleep = (ms: number) =>
+  ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+
+/**
+ * Sends one batch (max 500 tokens). Tokens that fail with a temporary error,
+ * or the whole batch when the call itself throws, are tried again (2 more
+ * times by default). Dead tokens are removed. Never throws.
+ */
+const sendBatchWithRetry = async (
+  tokens: string[],
+  buildMessage: (tokens: string[]) => MulticastMessage
+): Promise<PushResult> => {
+  const result: PushResult = { successCount: 0, failureCount: 0 };
+  const maxAttempts = pushRetryConfig.delaysMs.length + 1;
+  let pending = tokens;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (attempt > 1) await sleep(pushRetryConfig.delaysMs[attempt - 2]);
+    const isLast = attempt === maxAttempts;
+
+    try {
+      const response = await admin
+        .messaging()
+        .sendEachForMulticast(buildMessage(pending));
+      result.successCount += response.successCount;
+      await removeInvalidFcmTokens(pending, response);
+
+      const retry = pending.filter((_, i) => {
+        const code = response.responses[i]?.error?.code;
+        return !!code && RETRYABLE_FCM_CODES.has(code);
+      });
+      // Permanent failures (dead token, bad payload, ...) are final now
+      result.failureCount += response.failureCount - retry.length;
+
+      if (!retry.length) return result;
+      if (isLast) {
+        result.failureCount += retry.length;
+        logger.warn(`Push: ${retry.length} token(s) still failing after ${maxAttempts} attempts`);
+        return result;
+      }
+      pending = retry;
+    } catch (err) {
+      logger.error(`Push batch failed (attempt ${attempt}/${maxAttempts})`, err);
+      if (isLast) {
+        result.failureCount += pending.length;
+        return result;
+      }
+    }
+  }
+
+  return result;
+};
+
 const chunk = <T>(list: T[], size: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -92,42 +157,36 @@ export const pushToUsers = async (
       ...(imageUrl && { image: imageUrl }),
     });
 
-    for (const batch of chunk(Array.from(tokens), FCM_BATCH)) {
-      // android/apns blocks: high priority + sound so the notification pops
-      // up (heads-up on Android, banner on iOS) instead of arriving silently.
-      const message: MulticastMessage = {
-        tokens: batch,
+    // android/apns blocks: high priority + sound so the notification pops
+    // up (heads-up on Android, banner on iOS) instead of arriving silently.
+    const buildMessage = (batch: string[]): MulticastMessage => ({
+      tokens: batch,
+      notification: {
+        title: input.title,
+        body: input.body,
+        ...(imageUrl && { imageUrl }),
+      },
+      data,
+      android: {
+        priority: "high",
         notification: {
-          title: input.title,
-          body: input.body,
+          channelId: "high_importance_channel",
+          sound: "default",
           ...(imageUrl && { imageUrl }),
         },
-        data,
-        android: {
-          priority: "high",
-          notification: {
-            channelId: "high_importance_channel",
-            sound: "default",
-            ...(imageUrl && { imageUrl }),
-          },
-        },
-        apns: {
-          headers: { "apns-priority": "10" },
-          // mutableContent lets the iOS Notification Service Extension attach the image
-          payload: { aps: { sound: "default", ...(imageUrl && { mutableContent: true }) } },
-          ...(imageUrl && { fcmOptions: { imageUrl } }),
-        },
-      };
+      },
+      apns: {
+        headers: { "apns-priority": "10" },
+        // mutableContent lets the iOS Notification Service Extension attach the image
+        payload: { aps: { sound: "default", ...(imageUrl && { mutableContent: true }) } },
+        ...(imageUrl && { fcmOptions: { imageUrl } }),
+      },
+    });
 
-      try {
-        const response = await admin.messaging().sendEachForMulticast(message);
-        result.successCount += response.successCount;
-        result.failureCount += response.failureCount;
-        await removeInvalidFcmTokens(batch, response);
-      } catch (err) {
-        result.failureCount += batch.length;
-        logger.error("Push batch failed", err);
-      }
+    for (const batch of chunk(Array.from(tokens), FCM_BATCH)) {
+      const sent = await sendBatchWithRetry(batch, buildMessage);
+      result.successCount += sent.successCount;
+      result.failureCount += sent.failureCount;
     }
   } catch (err) {
     logger.error("pushToUsers failed", err);

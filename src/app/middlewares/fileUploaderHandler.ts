@@ -3,6 +3,7 @@
 import { Request } from "express";
 import { StatusCodes } from "http-status-codes";
 import multer, { FileFilterCallback } from "multer";
+import mongoSanitize from "express-mongo-sanitize";
 import path from "path";
 import { promises as fsp } from "fs";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
@@ -217,6 +218,12 @@ const fileUploadHandler = () => {
               file.path = await storeFile(file, folder);
             }
           }
+        }
+
+        // Form-data fields are parsed here, after the global sanitizer in
+        // app.ts has run, so clean them here too ("$" keys removed).
+        if (req.body && typeof req.body === "object") {
+          mongoSanitize.sanitize(req.body, { allowDots: true });
         }
 
         next();
