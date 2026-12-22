@@ -1,4 +1,4 @@
-import express, { Request, Response } from "express";
+import express, { NextFunction, Request, Response } from "express";
 import path from "path";
 import cors from "cors";
 import { StatusCodes } from "http-status-codes";
@@ -155,6 +155,19 @@ app.use(
     extended: true,
   })
 );
+
+// The mongoSanitize() above runs before the body parsers, so it only cleans
+// query, params and headers (req.body is still empty then). This cleans the
+// parsed body too: keys starting with "$" (Mongo operators) are removed.
+// Dotted keys are kept, as some bodies use them for nested fields.
+// (xss() is deliberately NOT applied to bodies: it HTML-escapes every string,
+// which would change passwords that contain < > & " ' and break login.)
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    mongoSanitize.sanitize(req.body, { allowDots: true });
+  }
+  next();
+});
 
 // Static files
 //

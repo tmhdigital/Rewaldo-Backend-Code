@@ -1,5 +1,7 @@
 import express from "express";
 import auth from "../../middlewares/auth";
+import config from "../../../config";
+import { testNotificationRateLimit } from "../../middlewares/rateLimiter";
 
 import { NotificationController } from "./notification.controller";
 
@@ -20,7 +22,21 @@ router.patch("/:id/read", auth(), NotificationController.readSingleNotification)
 router.delete("/", auth(), NotificationController.deleteAllNotifications);
 router.delete("/:id", auth(), NotificationController.deleteSingleNotification);
 
-router.post("/test", auth(), NotificationController.sendTestNotification);
-router.post("/sales-rep-active-test", auth(), NotificationController.sendSalesRepActiveTestNotification);
+// Test endpoints: development / staging only. In production they are not
+// registered at all (404), so they cannot be used to flood notifications.
+if (config.node_env !== "production") {
+  router.post(
+    "/test",
+    auth(),
+    testNotificationRateLimit,
+    NotificationController.sendTestNotification
+  );
+  router.post(
+    "/sales-rep-active-test",
+    auth(),
+    testNotificationRateLimit,
+    NotificationController.sendSalesRepActiveTestNotification
+  );
+}
 
 export const NotificationRoutes = router;

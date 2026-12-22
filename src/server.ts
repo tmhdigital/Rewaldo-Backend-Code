@@ -11,6 +11,11 @@ import { userRoom } from "./helpers/socketEmitter";
 import { validateEnv } from "./config/env.validation";
 import { connectRedis, pubClient, subClient } from "./config/redisClients";
 import { createAdapter } from "@socket.io/redis-adapter";
+import {
+  startNotificationQueue,
+  stopNotificationQueue,
+} from "./helpers/notificationQueue";
+import { deliverNotificationChunk } from "./helpers/notificationsHelper";
 let server: any;
 
 // uncaught exception
@@ -139,12 +144,21 @@ async function main() {
 
     global.io = io;
 
+    // Background notification delivery (BullMQ). Started after Socket.IO,
+    // because the worker sends the live events. Without Redis, notifications
+    // are delivered inline as before.
+    startNotificationQueue((job) => deliverNotificationChunk(job));
+
     // 🔥 GRACEFUL SHUTDOWN (SIGTERM)
     process.on("SIGTERM", async () => {
       logger.info("SIGTERM received");
 
       try {
         stopCronJobs();
+
+        // Let running notification jobs finish; unfinished ones stay in
+        // Redis and resume on the next start.
+        await stopNotificationQueue();
 
         io.close(() => {
           logger.info("Socket server closed");

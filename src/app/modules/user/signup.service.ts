@@ -333,12 +333,14 @@ export const completeSignupFromPending = async (
 
   const superAdmin = await User.findOne({ role: USER_ROLES.SUPER_ADMIN }).select("_id");
   if (superAdmin) {
+    // Not awaited (signup should not wait for it). The .catch matters: an
+    // unhandled rejection here would stop the whole PM2 worker (server.ts).
     sendNotification({
       userIds: [superAdmin._id.toString()],
       title: "A new user has registered",
       body: `User ${user.firstName} has registered with the role ${user.role}.`,
       type: NotificationType.SYSTEM,
-    });
+    }).catch((err) => logger.error("Signup admin notification failed", err));
   }
 
   return { user, referralApplied };

@@ -261,6 +261,11 @@ const userSchema = new Schema<IUser, UserModal>(
 // indexes
 userSchema.index({ location: "2dsphere" });
 
+// Push token lookups: releasing a token from other accounts on every login
+// (fcmTokenHelper) and removing dead tokens after each push batch
+// (removeInvalidFcmTokens). Without it both scan the whole collection.
+userSchema.index({ fcmToken: 1 }, { sparse: true });
+
 userSchema.index(
   { email: 1 },
   { unique: true, partialFilterExpression: { email: { $exists: true, $ne: null } } }
