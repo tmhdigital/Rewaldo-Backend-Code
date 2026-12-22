@@ -35,6 +35,7 @@ import { TransactionRoute } from "../modules/transactionHistory/transaction.rout
 import { AppFeedbackRoutes } from "../modules/appFeedback/appFeedback.routes";
 import { AppVersionRoutes } from "../modules/appVersion/appVersion.routes";
 import { LocationRoutes } from "../modules/location/location.routes";
+import { GuestRoutes } from "../modules/guest/guest.routes";
 
 
 const router = express.Router();
@@ -51,6 +52,8 @@ const apiRoutes = [
   { path: "/contact", route: contactUsRoutes },
   { path: "/disclaimers", route: DisclaimerRoutes },
   { path: "/favorite", route: FavoriteRoutes },
+  // Guest mode: public browsing for people without an account (no auth)
+  { path: "/guest", route: GuestRoutes },
 
   { path: "/history", route: TransactionRoute },
   { path: "/kuickpay", route: KuickpayRoutes },

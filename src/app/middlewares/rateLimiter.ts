@@ -82,7 +82,7 @@ export const authLimiter = lazyLimiter(() =>
 // A private / loopback req.ip means the proxy did not pass the client IP
 // (X-Forwarded-For missing): then every user would share one IP, so the
 // IP-only limit is skipped instead of blocking everyone.
-const isPrivateIp = (ip?: string) => {
+export const isPrivateIp = (ip?: string) => {
   if (!ip) return true;
   const v = ip.replace(/^::ffff:/, "");
   return (

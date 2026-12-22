@@ -8,7 +8,18 @@ import {
 
 const appFeedbackSchema = new Schema<IAppFeedback>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    // Members always have a userId. Guest feedback (guest mode) has none and
+    // stores the name/email typed into the form instead.
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: function (this: IAppFeedback) {
+        return !this.isGuest;
+      },
+    },
+    isGuest: { type: Boolean, default: false },
+    guestName: { type: String, trim: true, maxlength: 50 },
+    guestEmail: { type: String, trim: true, lowercase: true, maxlength: 100 },
     rating: { type: Number, min: 1, max: 5, required: true },
     category: {
       type: String,
