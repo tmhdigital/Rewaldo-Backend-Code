@@ -11,13 +11,18 @@ import { PromotionService } from "../merchant/promotionMerchant/promotionMerchan
 import { Rating } from "../customer/rating/rating.model";
 import { ContactService } from "../contactUs/contactUs.service";
 import { AppFeedback } from "../appFeedback/appFeedback.model";
-import { cacheDel } from "../../../utils/cache.util";
+import { cacheDel, cacheGet, cacheSet } from "../../../utils/cache.util";
 import { isValidPromotion } from "../../../shared/promotion/promotionFilter.util";
 
 const GUEST_SEGMENT = "all_customer";
 const DEFAULT_RADIUS_KM = 25;
 const MAX_RADIUS_KM = 100;
 const MAX_LIMIT = 50;
+// Deep pages make MongoDB skip many documents; nobody scrolls 100 pages.
+const MAX_PAGE = 100;
+// Popular merchants scan every promotion: cached for everyone.
+const POPULAR_CACHE_KEY = "guest:popular-merchants";
+const POPULAR_CACHE_TTL = 5 * 60; // seconds
 
 // Same rule customers see today: live merchants only.
 const LIVE_MERCHANT_FILTER = {
@@ -91,7 +96,7 @@ const ratingsFor = async (field: "merchantId" | "promotionId", ids: unknown[]) =
 
 /* ================= MERCHANTS (A–Z, no distance) ================= */
 const getMerchants = async (query: Record<string, unknown>) => {
-  const page = toInt(query.page, 1, 1, 10_000);
+  const page = toInt(query.page, 1, 1, MAX_PAGE);
   const limit = toInt(query.limit, 10, 1, MAX_LIMIT);
   const searchTerm = str(query.searchTerm);
   const service = str(query.service);
@@ -134,12 +139,14 @@ const getMerchants = async (query: Record<string, unknown>) => {
   let nearbyApplied = false;
   let result: { rows: any[]; total: number } | null = null;
   if (lat !== undefined && lng !== undefined) {
-    const nearby = await run({
+    const nearbyFilter = {
       ...base,
       location: { $geoWithin: { $centerSphere: [[lng, lat], radius / 6378.1] } },
-    });
-    if (nearby.total > 0) {
-      result = nearby;
+    };
+    // Check first (cheap, geo index) so the fallback does not run the
+    // full list query twice when nothing is nearby.
+    if (await User.exists(nearbyFilter)) {
+      result = await run(nearbyFilter);
       nearbyApplied = true;
     }
   }
@@ -171,7 +178,10 @@ const getMerchants = async (query: Record<string, unknown>) => {
 // Same idea as /promo-merchant/popular-merchants, but live merchants only and
 // without the merchant email.
 const getPopularMerchants = async () => {
-  return Promotion.aggregate([
+  // cache helpers never throw (no-op / null when Redis is down)
+  const cached = await cacheGet<unknown[]>(POPULAR_CACHE_KEY);
+  if (cached) return cached;
+  const result = await Promotion.aggregate([
     { $group: { _id: "$merchantId", totalPromotions: { $sum: 1 } } },
     { $sort: { totalPromotions: -1 } },
     { $limit: 50 },
@@ -199,6 +209,8 @@ const getPopularMerchants = async () => {
       },
     },
   ]);
+  await cacheSet(POPULAR_CACHE_KEY, result, POPULAR_CACHE_TTL);
+  return result;
 };
 
 /* ================= MERCHANT DETAILS ================= */
@@ -267,7 +279,7 @@ const createContact = async (payload: {
   subject: string;
   message?: string;
 }) => {
-  const saved = await ContactService.createContact(payload);
+  const saved = await ContactService.createContact({ ...payload, isGuest: true });
   return { _id: saved._id };
 };
 
