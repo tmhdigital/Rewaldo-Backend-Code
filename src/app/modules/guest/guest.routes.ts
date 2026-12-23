@@ -85,7 +85,25 @@ const writeIpLimiter = lazyLimiter(() =>
   })
 );
 
-router.use(browseLimiter);
+// Per IP only, in front of the per-device limit: a script that sends a new
+// x-device-id on every request still hits this. Generous (many phones can
+// share one mobile-network IP). Skipped when the proxy did not pass the
+// client IP, same rule as authIpLimiter.
+const browseIpLimiter = lazyLimiter(() =>
+  rateLimit({
+    skip: (req) => isPrivateIp(req.ip),
+    windowMs: 60 * 1000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRedisStore("rl:guest-ip:"),
+    passOnStoreError: true,
+    validate: { creationStack: false },
+    message: { success: false, message: "Too many requests, please slow down." },
+  })
+);
+
+router.use(browseIpLimiter, browseLimiter);
 
 router.get("/merchants", GuestController.getMerchants);
 router.get("/merchants/popular", GuestController.getPopularMerchants);
