@@ -1,14 +1,109 @@
 import { Request, RequestHandler } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { BlockList, isIP } from "net";
 import { RedisStore } from "rate-limit-redis";
 import { pubClient } from "../../config/redisClients";
+import { logger } from "../../shared/logger";
+
+// ── Real client IP ─────────────────────────────────────────────────────
+// Staging runs Cloudflare -> Render proxy -> app. With "trust proxy 1",
+// req.ip is the Cloudflare edge IP, and that changes between requests, so
+// one user's requests were split over many rate-limit buckets and the
+// limits never triggered.
+//
+// clientIp() reads X-Forwarded-For from the right (the entries our own
+// proxies added) and skips trusted proxy hops: private IPs (Nginx, Render)
+// and Cloudflare's published ranges. The first other IP is the client.
+// A client cannot fake it: entries the client sent sit LEFT of the first
+// untrusted IP and are never read. Someone who bypasses Cloudflare and
+// calls the origin directly is seen with their own IP.
+// Cloudflare ranges: https://www.cloudflare.com/ips/ (update if they change).
+const CLOUDFLARE_RANGES = [
+  "173.245.48.0/20",
+  "103.21.244.0/22",
+  "103.22.200.0/22",
+  "103.31.4.0/22",
+  "141.101.64.0/18",
+  "108.162.192.0/18",
+  "190.93.240.0/20",
+  "188.114.96.0/20",
+  "197.234.240.0/22",
+  "198.41.128.0/17",
+  "162.158.0.0/15",
+  "104.16.0.0/13",
+  "104.24.0.0/14",
+  "172.64.0.0/13",
+  "131.0.72.0/22",
+  "2400:cb00::/32",
+  "2606:4700::/32",
+  "2803:f800::/32",
+  "2405:b500::/32",
+  "2405:8100::/32",
+  "2a06:98c0::/29",
+  "2c0f:f248::/32",
+];
+
+const cloudflareList = new BlockList();
+for (const cidr of CLOUDFLARE_RANGES) {
+  const [network, bits] = cidr.split("/");
+  cloudflareList.addSubnet(
+    network,
+    Number(bits),
+    network.includes(":") ? "ipv6" : "ipv4"
+  );
+}
+
+// "::ffff:1.2.3.4" -> "1.2.3.4", "1.2.3.4:5678" -> "1.2.3.4", "[::1]" -> "::1"
+const normalizeIp = (raw: string) => {
+  let ip = raw.trim();
+  const bracketed = ip.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketed) ip = bracketed[1];
+  const v4WithPort = ip.match(/^(\d+\.\d+\.\d+\.\d+):\d+$/);
+  if (v4WithPort) ip = v4WithPort[1];
+  return ip.replace(/^::ffff:/i, "");
+};
+
+export const isCloudflareIp = (ip: string) => {
+  const family = isIP(ip);
+  if (!family) return false;
+  return cloudflareList.check(ip, family === 6 ? "ipv6" : "ipv4");
+};
+
+const CLIENT_IP = Symbol("clientIp");
+
+/** The real client IP for rate limits (see the note above). */
+export const clientIp = (req: Request): string => {
+  const cached = (req as any)[CLIENT_IP];
+  if (typeof cached === "string") return cached;
+
+  const forwarded = String(req.headers["x-forwarded-for"] ?? "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean)
+    .reverse();
+
+  let ip = normalizeIp(req.ip ?? req.socket?.remoteAddress ?? "");
+  for (const hop of forwarded) {
+    if (!isIP(hop)) break;
+    ip = hop;
+    if (!isPrivateIp(hop) && !isCloudflareIp(hop)) break;
+  }
+
+  (req as any)[CLIENT_IP] = ip;
+  return ip;
+};
+
+/** Rate-limit key for the client IP (IPv6 grouped by /56, as the library does). */
+export const clientIpKey = (req: Request) => ipKeyGenerator(clientIp(req));
+
+const redisReady = () => Boolean(process.env.REDIS_URL) && pubClient.isReady;
 
 
 // Only use the Redis store when Redis is actually connected.
 // If the package isn't installed the import above will fail at build/boot
 // time, so this stays undefined and the limiter falls back to in-memory.
 const store =
-  process.env.REDIS_URL && pubClient.isReady
+  redisReady()
     ? new RedisStore({
         sendCommand: (...args: string[]) => (pubClient as any).sendCommand(args),
       })
@@ -18,7 +113,7 @@ const store =
 // time. Call it AFTER Redis has connected (e.g. lazily on first request);
 // returns undefined (in-memory fallback) when Redis isn't ready.
 export const createRedisStore = (prefix: string) =>
-  process.env.REDIS_URL && pubClient.isReady
+  redisReady()
     ? new RedisStore({
         sendCommand: (...args: string[]) => (pubClient as any).sendCommand(args),
         prefix,
@@ -32,6 +127,7 @@ export const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   store,
+  keyGenerator: clientIpKey,
   message: {
     success: false,
     message: "Too many requests, please slow down.",
@@ -42,10 +138,28 @@ export const apiLimiter = rateLimit({
 // Built lazily on the first request: routes load before Redis connects
 // (server.ts), so building at import time would always get the in-memory
 // store. The shared Redis store keeps one count across PM2 workers.
+//
+// Each limiter is built again once when Redis becomes ready later (Redis
+// connect failed at startup, or came up late). Before, a limiter built
+// without Redis stayed in-memory forever: every PM2 worker / instance then
+// kept its own count, so a user got N x the limit.
+let warnedNoRedis = false;
 export const lazyLimiter = (build: () => RequestHandler): RequestHandler => {
   let instance: RequestHandler | null = null;
+  let builtWithRedis = false;
   return (req, res, next) => {
-    if (!instance) instance = build();
+    const ready = redisReady();
+    if (!instance || (!builtWithRedis && ready)) {
+      instance = build();
+      builtWithRedis = ready;
+      if (!ready && !warnedNoRedis) {
+        warnedNoRedis = true;
+        logger.warn(
+          "Rate limiter: Redis is not connected, using in-memory counts " +
+            "(each worker/instance counts separately until Redis is ready)."
+        );
+      }
+    }
     return instance(req, res, next);
   };
 };
@@ -74,7 +188,7 @@ export const authLimiter = lazyLimiter(() =>
     store: createRedisStore("rl:auth:"),
     passOnStoreError: true,
     validate: { creationStack: false },
-    keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? "")}|${identifierOf(req)}`,
+    keyGenerator: (req) => `${clientIpKey(req)}|${identifierOf(req)}`,
     message: TOO_MANY_ATTEMPTS,
   })
 );
@@ -90,15 +204,19 @@ export const isPrivateIp = (ip?: string) => {
     v.startsWith("127.") ||
     v.startsWith("10.") ||
     v.startsWith("192.168.") ||
+    v.startsWith("169.254.") ||
+    v.startsWith("100.64.") ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(v) ||
-    /^f[cd]/i.test(v)
+    /^f[cd]/i.test(v) ||
+    /^fe80:/i.test(v)
   );
 };
 
 // Per IP only: 100 auth requests in 15 minutes (many accounts from one place)
 export const authIpLimiter = lazyLimiter(() =>
   rateLimit({
-    skip: (req) => isPrivateIp(req.ip),
+    skip: (req) => isPrivateIp(clientIp(req)),
+    keyGenerator: clientIpKey,
     windowMs: 15 * 60 * 1000,
     max: 100,
     standardHeaders: true,
@@ -125,7 +243,7 @@ const positiveEnv = (name: string, fallback: number) => {
 
 const userKey = (req: Request) => {
   const id = (req as any).user?._id ?? (req as any).user?.id;
-  return id ? `u:${String(id)}` : `ip:${ipKeyGenerator(req.ip ?? "")}`;
+  return id ? `u:${String(id)}` : `ip:${clientIpKey(req)}`;
 };
 
 const TOO_MANY_PUSHES = {

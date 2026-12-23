@@ -1,8 +1,14 @@
 // Guest mode routes: NO auth() on purpose. Only public browsing data and
 // guest Contact Us / App Feedback. Member routes are unchanged.
 import express, { Request } from "express";
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
-import { createRedisStore, isPrivateIp, lazyLimiter } from "../../middlewares/rateLimiter";
+import rateLimit from "express-rate-limit";
+import {
+  clientIp,
+  clientIpKey,
+  createRedisStore,
+  isPrivateIp,
+  lazyLimiter,
+} from "../../middlewares/rateLimiter";
 import validateRequest from "../../middlewares/validateRequest";
 import { GuestController } from "./guest.controller";
 import {
@@ -19,7 +25,7 @@ const guestKey = (req: Request) => {
   const device = String(req.headers["x-device-id"] ?? "")
     .replace(/[^a-zA-Z0-9-]/g, "")
     .slice(0, 64);
-  return `${ipKeyGenerator(req.ip ?? "")}|${device}`;
+  return `${clientIpKey(req)}|${device}`;
 };
 
 const limiter = (
@@ -72,7 +78,8 @@ const feedbackLimiter = limiter(
 // Skipped when the proxy did not pass the client IP (same rule as authIpLimiter).
 const writeIpLimiter = lazyLimiter(() =>
   rateLimit({
-    skip: (req) => isPrivateIp(req.ip),
+    skip: (req) => isPrivateIp(clientIp(req)),
+    keyGenerator: clientIpKey,
     windowMs: 60 * 60 * 1000,
     max: 20,
     standardHeaders: true,
@@ -91,7 +98,8 @@ const writeIpLimiter = lazyLimiter(() =>
 // client IP, same rule as authIpLimiter.
 const browseIpLimiter = lazyLimiter(() =>
   rateLimit({
-    skip: (req) => isPrivateIp(req.ip),
+    skip: (req) => isPrivateIp(clientIp(req)),
+    keyGenerator: clientIpKey,
     windowMs: 60 * 1000,
     max: 600,
     standardHeaders: true,
