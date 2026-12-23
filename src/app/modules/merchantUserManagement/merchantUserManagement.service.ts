@@ -111,7 +111,7 @@ const createUserToDB = async (
    emailHelper.sendEmail(
     emailTemplate.createAccountNotification({
       email: user.email,
-      name: user.firstName || "User",
+      name: user.fullName || "User",
     })
   );
 }
@@ -136,7 +136,7 @@ const getUsersByMerchant = async (loggedInUser: any, query: Record<string, any>)
   );
 
   queryBuilder
-    .search(['firstName', 'email']) // name field বদলে firstName
+    .search(['fullName', 'email'])
     .filter()
     .sort()
     .fields()

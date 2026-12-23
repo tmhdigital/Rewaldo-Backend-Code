@@ -61,7 +61,7 @@
           { "key": "Content-Type", "value": "application/json" },
           { "key": "Authorization", "value": "Bearer {{accessToken}}" }
         ],
-        "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Test Admin\",\n  \"email\": \"testadmin-{{$timestamp}}@example.com\",\n  \"phone\": \"+92300{{$randomInt}}{{$randomInt}}\",\n  \"password\": \"Test@12345\",\n  \"role\": \"ADMIN\"\n}" },
+        "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Test Admin\",\n  \"email\": \"testadmin-{{$timestamp}}@example.com\",\n  \"phone\": \"+92300{{$randomInt}}{{$randomInt}}\",\n  \"password\": \"Test@12345\",\n  \"role\": \"ADMIN\"\n}" },
         "url": "{{baseUrl}}/usermanagement",
         "description": "Regression check: admins are still created from the dashboard flow. Delete the test user afterwards: db.users.deleteMany({ email: /^testadmin-/ })"
       },

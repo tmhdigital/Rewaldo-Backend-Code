@@ -37,7 +37,7 @@ const auditBlockedLogin = (req: Request, identifier: unknown) => {
       const user: any = await User.findOne({
         $or: [{ email: identifier }, { phone: identifier }],
       })
-        .select('firstName lastName businessName email role status isDeleted')
+        .select('fullName businessName email role status isDeleted')
         .lean();
 
       if (!user || user.isDeleted) return;
@@ -544,14 +544,13 @@ const googleLogin = catchAsync(async (req: Request, res: Response) => {
    APPLE LOGIN
 ---------------------------------------- */
 const appleLogin = catchAsync(async (req: Request, res: Response) => {
-  const { identityToken, rawNonce, authorizationCode, firstName, lastName, fcmToken } = req.body;
+  const { identityToken, rawNonce, authorizationCode, fullName, fcmToken } = req.body;
 
   const data = await AuthService.appleLoginToDB({
     identityToken,
     rawNonce,
     authorizationCode,
-    firstName,
-    lastName,
+    fullName,
     fcmToken,
   });
 

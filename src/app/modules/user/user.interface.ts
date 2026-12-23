@@ -118,8 +118,7 @@ export interface IUser {
   customUserId: string;
   merchantId?: Types.ObjectId;
   createdBy: Types.ObjectId;
-  firstName?: string;
-  lastName?: string;
+  fullName?: string;
   businessName?: string;
   appId?: string;
   sessionId?: string;

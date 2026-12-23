@@ -127,8 +127,7 @@ const getMyReferredUser = async (userId: string) => {
                 completed: 1,
                 distance: 1,
                 "user._id": 1,
-                "user.firstName": 1,
-                "user.lastName": 1,
+                "user.fullName": 1,
                 "user.profile": 1,
                 "user.address": 1,
                 "user.status": 1,
@@ -154,7 +153,7 @@ const verifyReferral = async (referralId: string) => {
     }
 
     return {
-        referredUserName: `${referredUser.firstName} ${referredUser.lastName ?? ""}`.trim(),
+        referredUserName: referredUser.fullName || "",
 
     };
 };

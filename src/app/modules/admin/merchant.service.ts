@@ -95,8 +95,7 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     page,
   })
     .search([
-      "firstName",
-      "lastName",
+      "fullName",
       "email",
       "phone",
       "businessName",
@@ -200,17 +199,7 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
         merchantId: "$_id.merchantId",
         userId: "$_id.userId",
         customUserId: "$user.customUserId",
-        name: {
-          $trim: {
-            input: {
-              $concat: [
-                { $ifNull: ["$user.firstName", ""] },
-                " ",
-                { $ifNull: ["$user.lastName", ""] },
-              ],
-            },
-          },
-        },
+        name: { $ifNull: ["$user.fullName", ""] },
         email: "$user.email",
         totalSellAmount: 1,
         totalEarnedPoints: 1,
@@ -349,8 +338,8 @@ const deleteMerchant = async (id: string) => {
   } else {
     await sendNotification({
       userIds: superAdmins.map((admin) => admin._id),
-      title: `Merchant ${merchant.firstName} (${merchant.email}) has been deleted by Admin.`,
-      body: `Merchant ${merchant.firstName} (${merchant.email}) has been deleted by Admin.`,
+      title: `Merchant ${merchant.fullName} (${merchant.email}) has been deleted by Admin.`,
+      body: `Merchant ${merchant.fullName} (${merchant.email}) has been deleted by Admin.`,
       type: NotificationType.MANUAL,
     });
   }
@@ -405,7 +394,7 @@ const updateMerchantApproveStatus = async (
     approveStatus,
   };
   if (approveStatus === APPROVE_STATUS.APPROVED) {
-    const adminName = await User.findById(adminId).select("firstName lastName").lean();
+    const adminName = await User.findById(adminId).select("fullName").lean();
     if (!adminName) {
       throw new ApiError(StatusCodes.NOT_FOUND, "Admin not found");
     }
@@ -413,7 +402,7 @@ const updateMerchantApproveStatus = async (
     // ✅ ADD THESE (IMPORTANT)
     data.subscription = "active";
     data.paymentStatus = "paid";
-    data.salesRep = `${adminName.firstName} ${adminName.lastName ?? ""}`.trim();
+    data.salesRep = adminName.fullName || "";
   }
 
   const result = await User.findByIdAndUpdate(
@@ -427,7 +416,7 @@ const updateMerchantApproveStatus = async (
     await sendNotification({
       userIds: [merchant._id],
       title: "Congratulations! Your account Approved",
-      body: `Welcome ${merchant.firstName}, Your account has been approved successfully`,
+      body: `Welcome ${merchant.fullName}, Your account has been approved successfully`,
       type: NotificationType.WELCOME,
     });
   }
@@ -438,8 +427,8 @@ const updateMerchantApproveStatus = async (
 
   await sendNotification({
     userIds: superAdmins.map((admin) => admin._id),
-    title: `Merchant ${merchant.firstName} (${merchant.email}) has been approved.`,
-    body: `Merchant ${merchant.firstName} (${merchant.email}) has been approved by Admin.`,
+    title: `Merchant ${merchant.fullName} (${merchant.email}) has been approved.`,
+    body: `Merchant ${merchant.fullName} (${merchant.email}) has been approved by Admin.`,
     type: NotificationType.MANUAL,
   });
 
@@ -485,7 +474,7 @@ const getNearbyMerchants = async (query: IQuery, userId: string) => {
     },
     {
       $project: {
-        firstName: 1,
+        fullName: 1,
         businessName: { $ifNull: ["$businessName", ""] },
         profile: 1,
         distance: 1,
@@ -500,7 +489,7 @@ const getNearbyMerchants = async (query: IQuery, userId: string) => {
     pipeline.push({
       $match: {
         $or: [
-          { firstName: { $regex: searchTerm, $options: "i" } },
+          { fullName: { $regex: searchTerm, $options: "i" } },
           { businessName: { $regex: searchTerm, $options: "i" } },
         ],
       },
@@ -584,13 +573,7 @@ const getMerchantCustomerStats = async (
       $project: {
         userId: "$_id",
         customUserId: "$user.customUserId",
-        name: {
-          $concat: [
-            { $ifNull: ["$user.firstName", ""] },
-            " ",
-            { $ifNull: ["$user.lastName", ""] }
-          ]
-        },
+        name: { $ifNull: ["$user.fullName", ""] },
         email: "$user.email",
         totalSellAmount: 1,
         totalEarnedPoints: 1,

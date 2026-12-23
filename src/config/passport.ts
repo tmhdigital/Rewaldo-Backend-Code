@@ -17,7 +17,7 @@ passport.use(new GoogleStrategy({
         if (!user) {
             user = await User.create({
                 appId: profile.id,
-                firstName: profile.displayName || profile.name?.givenName || profile.emails?.[0]?.value || "User",
+                fullName: profile.displayName || profile.name?.givenName || profile.emails?.[0]?.value || "User",
                 email: profile.emails?.[0]?.value,
                 profile: profile.photos?.[0]?.value
             });
@@ -44,7 +44,7 @@ passport.use(new FacebookStrategy({
         if (!user) {
             user = await User.create({
                 appId: profile.id,
-                firstName : profile.displayName || profile.name?.givenName || profile.emails?.[0]?.value || "User",
+                fullName: profile.displayName || profile.name?.givenName || profile.emails?.[0]?.value || "User",
                 email: profile.emails?.[0]?.value
             });
         }

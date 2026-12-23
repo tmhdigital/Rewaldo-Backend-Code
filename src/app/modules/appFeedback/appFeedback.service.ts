@@ -16,7 +16,7 @@ type CreatePayload = Pick<
   "rating" | "category" | "comment" | "appVersion" | "platform" | "deviceModel"
 >;
 
-const USER_FIELDS = "firstName lastName email phone";
+const USER_FIELDS = "fullName email phone";
 
 type FeedbackSummary = {
   total: number;

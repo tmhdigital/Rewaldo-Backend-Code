@@ -70,8 +70,7 @@ export const sendResetOtpToUser = async (
   if (result.sent) {
     if (isEmail) {
       const values = {
-        name: user.firstName ?? '',
-        lastName: user.lastName ?? '',
+        name: user.fullName ?? '',
         otp: result.otp,
         email: user.email ?? '',
       };

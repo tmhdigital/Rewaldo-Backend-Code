@@ -47,7 +47,7 @@ const deletePromotionFromDB = async (id: string) => {
 const getAllPromotionsFromDB = async (query: any = {}) => {
   const queryBuilder = new QueryBuilder(
     PromotionAdmin.find({})
-      .populate("createdBy", "firstName lastName email"),
+      .populate("createdBy", "fullName email"),
     query
   );
 
@@ -63,7 +63,7 @@ const getAllPromotionsFromDB = async (query: any = {}) => {
 const getSinglePromotionFromDB = async (id: string) => {
   return PromotionAdmin.findById(id).populate(
     "createdBy",
-    "firstName lastName email"
+    "fullName email"
   );
 };
 
@@ -106,7 +106,7 @@ const getPopularMerchantsFromDB = async () => {
         avgRating: { $round: ["$avgRating", 2] },
         totalRatings: 1,
         merchant: {
-          name: "$merchant.firstName",
+          name: "$merchant.fullName",
           email: "$merchant.email",
           profile: "$merchant.profile",
         },
@@ -121,7 +121,7 @@ const getPopularMerchantsFromDB = async () => {
 const getDetailsOfMerchant = async (merchantId: string) => {
   const merchant = await User.findById(merchantId)
     .select(
-      "firstName location profile photo about website address"
+      "fullName location profile photo about website address"
     )
     .lean();
 
@@ -219,7 +219,7 @@ const getAllPromotionsOfAMerchant = async (
   const queryBuilder = new QueryBuilder(
     PromotionAdmin.find({ merchantId })
       .populate("merchantId", "website")
-      .populate("createdBy", "firstName lastName email"),
+      .populate("createdBy", "fullName email"),
     query
   );
 

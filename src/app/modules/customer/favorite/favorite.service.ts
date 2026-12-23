@@ -29,7 +29,7 @@ const getUserFavorites = async (userId: string) => {
     .populate({
       path: "merchantId", 
       model: "User",      
-      select: "firstName email role businessName" 
+      select: "fullName email role businessName" 
     })
     .sort({ createdAt: -1 });
 };

@@ -148,7 +148,7 @@ const getUserOnlineStatusFromDB = async (userId: string) => {
 
   return {
     userId: user._id.toString(),
-    name: user.firstName + " " + user.lastName,
+    name: user.fullName || "",
     isOnline,
     lastActive: user.lastActive,
     lastActiveMinutesAgo: Math.floor(diffMinutes),

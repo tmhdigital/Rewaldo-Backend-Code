@@ -6,7 +6,7 @@ import { logger } from "../shared/logger";
 import { createUniqueReferralId } from "../utils/generateReferralId";
 
 const superUser = {
-  firstName: "Super", 
+  fullName: "Super", 
   role: USER_ROLES.SUPER_ADMIN,
   phone: "+8801700000000", 
   email: config.admin.email,

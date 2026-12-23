@@ -13,7 +13,7 @@ const getAllContacts = async (query: Record<string, any>) => {
   const modelQuery = ContactUs.find();
   
   const contactsQuery = new QueryBuilder(modelQuery, query)
-    .search(['firstName', 'email', 'phone', 'message']) 
+    .search(['name', 'email', 'phone', 'message']) 
     .filter()   
     .sort()     
     .paginate() 

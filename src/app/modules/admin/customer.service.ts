@@ -17,13 +17,12 @@ const getAllCustomers = async (query: Record<string, unknown>) => {
     // Signups whose OTP was never verified are not customers
     verified: true,
   }).select(
-    "customUserId firstName lastName phone email status address referredInfo.referredBy subscription profile paymentStatus"
+    "customUserId fullName phone email status address referredInfo.referredBy subscription profile paymentStatus"
   );
 
   const allCustomersQuery = new QueryBuilder(baseQuery, query)
     .search([
-      "firstName",
-      "lastName",
+      "fullName",
       "email",
       "phone",
       "customUserId",
@@ -244,7 +243,7 @@ const getCustomerSellDetails = async (
   const baseQuery = Sell.find({
     userId,
     status: "completed",
-  }).populate("merchantId", "firstName businessName email");
+  }).populate("merchantId", "fullName businessName email");
 
   // ===============================
   // 🔥 Query Builder Apply

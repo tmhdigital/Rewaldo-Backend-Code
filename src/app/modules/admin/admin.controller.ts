@@ -88,7 +88,7 @@ const getAdmin = catchAsync(async (req: Request, res: Response) => {
   });
 });
 const updateUserStatus = catchAsync(async (req: Request, res: Response) => {
-  const before = await auditSnapshot(User, req.params.id, ["firstName", "lastName", "businessName", "email", "role", "status"]);
+  const before = await auditSnapshot(User, req.params.id, ["fullName", "businessName", "email", "role", "status"]);
   const data = await AdminService.updateUserStatus(
     req.params.id,
     req.body.status
@@ -228,7 +228,7 @@ const updateCustomer = catchAsync(async (req, res) => {
 
 
   const fields = changedKeys(bodyData);
-  const before = await auditSnapshot(User, id, [...fields, "firstName", "lastName", "email"]);
+  const before = await auditSnapshot(User, id, [...fields, "fullName", "email"]);
 
   const data = await AdminCustomerService.updateCustomer(id, bodyData);
 
@@ -267,7 +267,7 @@ const deleteCustomer = catchAsync(async (req, res) => {
 
 //===== customer status update ======//
 const updateCustomerStatus = catchAsync(async (req, res) => {
-  const before = await auditSnapshot(User, req.params.id, ["firstName", "lastName", "email", "status"]);
+  const before = await auditSnapshot(User, req.params.id, ["fullName", "email", "status"]);
 
   const data = await AdminCustomerService.updateCustomerStatus(
     req.params.id,
@@ -323,7 +323,7 @@ const updateMerchant = catchAsync(async (req, res) => {
   }
 
   const fields = changedKeys(payload);
-  const before = await auditSnapshot(User, id, [...fields, "businessName", "firstName", "lastName", "email", "role"]);
+  const before = await auditSnapshot(User, id, [...fields, "businessName", "fullName", "email", "role"]);
 
   const data = await AdminMerchantService.updateMerchant(id, payload);
 
@@ -352,7 +352,7 @@ const deleteMerchant = catchAsync(async (req, res) => {
 //===== merchant status update ======//
 
 const updateMerchantStatus = catchAsync(async (req, res) => {
-  const before = await auditSnapshot(User, req.params.id, ["businessName", "firstName", "lastName", "email", "role", "status"]);
+  const before = await auditSnapshot(User, req.params.id, ["businessName", "fullName", "email", "role", "status"]);
 
   const data = await AdminMerchantService.updateMerchantStatus(
     req.params.id,
@@ -374,7 +374,7 @@ const updateMerchantStatus = catchAsync(async (req, res) => {
 
 const updateMerchantApproveStatus = catchAsync(async (req, res) => {
   const user = req.user as JwtPayload
-  const before = await auditSnapshot(User, req.params.id, ["businessName", "firstName", "lastName", "email", "role", "approveStatus"]);
+  const before = await auditSnapshot(User, req.params.id, ["businessName", "fullName", "email", "role", "approveStatus"]);
 
   const data = await AdminMerchantService.updateMerchantApproveStatus(
     req.params.id,

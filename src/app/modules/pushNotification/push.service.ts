@@ -164,7 +164,7 @@ const getAdminPushHistory = async (query: Record<string, unknown>) => {
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
-      .populate("createdBy", "firstName lastName email")
+      .populate("createdBy", "fullName email")
       .select("title body attachments audience recipientCount pushSuccessCount pushFailureCount createdBy createdAt")
       .lean(),
     Notification.countDocuments(filter),
@@ -185,7 +185,15 @@ const hasRealLocation = (location: any) => {
   return !(lng === 0 && lat === 0);
 };
 
-const sendMerchantPromotion = async (payload: any, merchantId: string) => {
+/**
+ * @param merchantId the owner's id (also when a staff member sends)
+ * @param sentBy     the id of the user who pressed send (owner or staff)
+ */
+const sendMerchantPromotion = async (
+  payload: any,
+  merchantId: string,
+  sentBy?: string
+) => {
   const { title, message, image, target, filters } = payload;
 
   // Same merchant + same content + same filters within a few minutes = duplicate
@@ -289,7 +297,9 @@ const sendMerchantPromotion = async (payload: any, merchantId: string) => {
       metadata: { merchantId: merchantId.toString() },
       attachments: image ? [image] : [],
       source: NotificationSource.MERCHANT_PROMO,
-      createdBy: merchantId,
+      // Who pressed send (owner or staff). Stored only, never sent to
+      // customers; the owner is in metadata.merchantId.
+      createdBy: sentBy || merchantId,
     });
 
     return {

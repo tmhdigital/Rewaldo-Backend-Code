@@ -118,16 +118,12 @@ export const grantReferralBonusOnSubscription = async (params: {
     });
 
     const [referredUser, referrerUser] = await Promise.all([
-      User.findById(subscribedUserId).select("firstName lastName"),
-      User.findById(referrerId).select("firstName lastName"),
+      User.findById(subscribedUserId).select("fullName"),
+      User.findById(referrerId).select("fullName"),
     ]);
 
-    const referredUserName = `${referredUser?.firstName || ""} ${
-      referredUser?.lastName || ""
-    }`.trim();
-    const referrerUserName = `${referrerUser?.firstName || ""} ${
-      referrerUser?.lastName || ""
-    }`.trim();
+    const referredUserName = referredUser?.fullName || "";
+    const referrerUserName = referrerUser?.fullName || "";
 
     await sendNotification({
       userIds: [referrerId.toString()],

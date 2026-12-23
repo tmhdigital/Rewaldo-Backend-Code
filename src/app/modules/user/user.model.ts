@@ -39,9 +39,7 @@ const userSchema = new Schema<IUser, UserModal>(
       index: true,
     },
 
-    firstName: { type: String, required: true },
-    lastName: { type: String, required: false },
-
+    fullName: { type: String, required: true, trim: true },
     businessName: { type: String, required: false },
     appId: { type: String, required: false },
 

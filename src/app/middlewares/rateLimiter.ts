@@ -4,6 +4,7 @@ import { BlockList, isIP } from "net";
 import { RedisStore } from "rate-limit-redis";
 import { pubClient } from "../../config/redisClients";
 import { logger } from "../../shared/logger";
+import { merchantOwnerId } from "../../shared/merchantOwner";
 
 // ── Real client IP ─────────────────────────────────────────────────────
 // Staging runs Cloudflare -> Render proxy -> app. With "trust proxy 1",
@@ -232,8 +233,9 @@ export const authIpLimiter = lazyLimiter(() =>
 export const authRateLimit: RequestHandler[] = [authIpLimiter, authLimiter];
 
 // ── Push notification limiters ─────────────────────────────────────────
-// Keyed on the logged-in user (run them AFTER auth), so one merchant cannot
-// spam their customers and staff behind one IP do not block each other.
+// Keyed on the logged-in user (run them AFTER auth); the merchant limiter is
+// keyed on the merchant business, so the owner and all staff share one quota
+// and people behind one IP do not block each other.
 // Requests that fail (400 bad input, 409 duplicate, ...) are not counted.
 // Limits can be changed with env variables without a code change.
 const positiveEnv = (name: string, fallback: number) => {
@@ -251,7 +253,21 @@ const TOO_MANY_PUSHES = {
   message: "Too many notifications sent. Please try again later.",
 };
 
-const pushLimiter = (prefix: string, windowMs: number, max: number) =>
+/**
+ * One counter per merchant business: the owner and all their staff share it.
+ * Staff use the owner's id (see merchantOwnerId).
+ */
+export const merchantPushKey = (req: Request) => {
+  const ownerId = merchantOwnerId((req as any).user);
+  return ownerId ? `m:${ownerId}` : userKey(req);
+};
+
+const pushLimiter = (
+  prefix: string,
+  windowMs: number,
+  max: number,
+  keyGenerator: (req: Request) => string = userKey
+) =>
   lazyLimiter(() =>
     rateLimit({
       windowMs,
@@ -262,22 +278,21 @@ const pushLimiter = (prefix: string, windowMs: number, max: number) =>
       passOnStoreError: true,
       skipFailedRequests: true,
       validate: { creationStack: false },
-      keyGenerator: userKey,
+      keyGenerator,
       message: TOO_MANY_PUSHES,
     })
   );
 
-/** Merchant promotion push: per hour + daily quota (default 10 / hour, 30 / day). */
+/**
+ * Merchant promotion push: default 5 per hour for the whole business (owner
+ * and staff together). Change with MERCHANT_PUSH_HOURLY_LIMIT.
+ */
 export const merchantPushRateLimit: RequestHandler[] = [
   pushLimiter(
-    "rl:push-merchant-hour:",
+    "rl:push-merchant-biz-hour:",
     60 * 60 * 1000,
-    positiveEnv("MERCHANT_PUSH_HOURLY_LIMIT", 10)
-  ),
-  pushLimiter(
-    "rl:push-merchant-day:",
-    24 * 60 * 60 * 1000,
-    positiveEnv("MERCHANT_PUSH_DAILY_LIMIT", 30)
+    positiveEnv("MERCHANT_PUSH_HOURLY_LIMIT", 5),
+    merchantPushKey
   ),
 ];
 

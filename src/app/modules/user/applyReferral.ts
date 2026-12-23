@@ -30,7 +30,7 @@ export const applyReferralToUser = async (
 
   const referredInfo = {
     referredId: referralId,
-    referredBy: `${referrer.firstName} ${referrer.lastName || ""}`,
+    referredBy: referrer.fullName || "",
     referredUserId: referrer._id, // ✅ ObjectId stored for referral logic
   };
 

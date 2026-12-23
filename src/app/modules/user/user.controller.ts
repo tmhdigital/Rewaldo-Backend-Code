@@ -19,8 +19,7 @@ import { User } from "./user.model";
 // Profile ke yeh fields badlen to audit log banta hai. fcmToken, location,
 // notification settings jaise chhote / baar baar wale updates log nahi hote.
 const PROFILE_AUDIT_FIELDS = [
-  "firstName",
-  "lastName",
+  "fullName",
   "businessName",
   "website",
   "address",
@@ -37,8 +36,7 @@ const PROFILE_AUDIT_FIELDS = [
 // SECURITY: signup par sirf yeh fields. Pehle poori body save hoti thi, is
 // liye koi bhi `verified: true`, `status`, `points` waghera bhej sakta tha.
 const SIGNUP_FIELDS = [
-  "firstName",
-  "lastName",
+  "fullName",
   "phone",
   "email",
   "password",
@@ -52,8 +50,7 @@ const SIGNUP_FIELDS = [
 // role, status, verified, approveStatus, subscription, paymentStatus,
 // isDeleted, points, email, referenceId waghera yahan se nahi badal sakte.
 const PROFILE_UPDATABLE_FIELDS = [
-  "firstName",
-  "lastName",
+  "fullName",
   "businessName",
   "website",
   "address",

@@ -69,7 +69,7 @@ const createUserToDB = async (payload: IUser, _creator?: any) => {
      emailHelper.sendEmail(
       emailTemplate.createAccountNotification({
         email: result.email,
-        name: result.firstName || "User",
+        name: result.fullName || "User",
       })
     );
   }
@@ -157,7 +157,7 @@ const createMerchantToDB = async (payload: any, creatorUser: any) => {
     emailHelper.sendEmail(
       emailTemplate.createAccountNotification({
         email: result.email,
-        name: result.firstName || "User",
+        name: result.fullName || "User",
       })
     );
   }
@@ -183,7 +183,7 @@ const getAllUsersFromDB = async (requestingUserRole: string, query: Record<strin
 
   // QueryBuilder instance
   const qb = new QueryBuilder(baseQuery, query)
-    .search(["firstName", "lastName", "email", "phone"]) // search
+    .search(["fullName", "email", "phone"]) // search
     .filter() // filter
     .sort() // sort
     .paginate() // pagination
@@ -273,7 +273,7 @@ const getAllMerchants = async (query: Record<string, unknown>) => {
   const baseQuery = User.find({ role: USER_ROLES.MERCHANT });
 
   const allMerchantsQuery = new QueryBuilder(baseQuery, query)
-    .search(["firstName", "lastName", "email", "phone"])
+    .search(["fullName", "email", "phone"])
     .filter()
     .paginate()
     .sort();

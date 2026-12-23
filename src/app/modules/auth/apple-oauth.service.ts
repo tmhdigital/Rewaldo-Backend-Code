@@ -138,8 +138,7 @@ type AppleLoginInput = {
   rawNonce?: string;
   authorizationCode?: string;
   // Apple sends the name only on the first sign-in, so the app forwards it
-  firstName?: string;
-  lastName?: string;
+  fullName?: string;
   fcmToken?: string;
 };
 
@@ -152,8 +151,7 @@ export const appleLoginToDB = async ({
   identityToken,
   rawNonce,
   authorizationCode,
-  firstName,
-  lastName,
+  fullName,
   fcmToken,
 }: AppleLoginInput) => {
   // Without the bundle ID the audience check would be skipped
@@ -195,8 +193,7 @@ export const appleLoginToDB = async ({
     user = await reclaimUnverifiedAccount(user._id, {
       provider: 'apple',
       providerId: appleId,
-      firstName: firstName?.trim() || (user.email || email || '').split('@')[0] || 'User',
-      lastName: lastName?.trim() || undefined,
+      fullName: fullName?.trim() || (user.email || email || '').split('@')[0] || 'User',
     });
     isFirstLogin = true;
   } else if (!user) {
@@ -214,8 +211,7 @@ export const appleLoginToDB = async ({
       referenceId,
       customUserId,
       email,
-      firstName: firstName?.trim() || email.split('@')[0],
-      ...(lastName?.trim() && { lastName: lastName.trim() }),
+      fullName: fullName?.trim() || email.split('@')[0],
       appleId,
       authProviders: ['apple'],
       verified: true,
@@ -247,12 +243,9 @@ export const appleLoginToDB = async ({
     // Apple sends the name only on the first sign-in. If it was lost earlier
     // (the account got the email-prefix fallback), save it now.
     const emailPrefix = user.email?.split('@')[0];
-    if (firstName?.trim() && user.firstName === emailPrefix) {
+    if (fullName?.trim() && user.fullName === emailPrefix) {
       await User.findByIdAndUpdate(user._id, {
-        $set: {
-          firstName: firstName.trim(),
-          ...(lastName?.trim() && { lastName: lastName.trim() }),
-        },
+        $set: { fullName: fullName.trim() },
       });
     }
   }

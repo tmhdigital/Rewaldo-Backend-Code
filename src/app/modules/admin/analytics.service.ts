@@ -70,8 +70,7 @@ const exportMerchants = async (
     page: 1,
   })
     .search([
-      "firstName",
-      "lastName",
+      "fullName",
       "email",
       "phone",
       "businessName",
@@ -139,8 +138,7 @@ const exportMerchants = async (
 
     return {
       customUserId: m.customUserId,
-      firstName: m.firstName,
-      lastName: m.lastName,
+      fullName: m.fullName,
       email: m.email,
       phone: m.phone,
       status: m.status,
@@ -168,8 +166,7 @@ const exportMerchants = async (
 
   sheet.columns = [
     { header: "Merchant ID", key: "customUserId", width: 20 },
-    { header: "First Name", key: "firstName", width: 20 },
-    { header: "Last Name", key: "lastName", width: 20 },
+    { header: "Full Name", key: "fullName", width: 20 },
     { header: "Email", key: "email", width: 30 },
     { header: "Phone", key: "phone", width: 18 },
     { header: "Status", key: "status", width: 15 },
@@ -204,7 +201,7 @@ const exportCustomers = async (
   /* ---------------- Base Query ---------------- */
   // Signups whose OTP was never verified are not exported
   const baseQuery = User.find({ role: "USER", verified: true }).select(
-    "customUserId firstName lastName email phone status address createdAt"
+    "customUserId fullName email phone status address createdAt"
   );
 
   /* ---------------- Query Builder ---------------- */
@@ -214,8 +211,7 @@ const exportCustomers = async (
     page: 1,
   })
     .search([
-      "firstName",
-      "lastName",
+      "fullName",
       "email",
       "phone",
       "customUserId",
@@ -259,7 +255,7 @@ const exportCustomers = async (
 
     return {
       customUserId: c.customUserId,
-      name: `${c.firstName || ""} ${c.lastName || ""}`.trim(),
+      name: c.fullName || "",
       email: c.email,
       phone: c.phone,
       status: c.status,

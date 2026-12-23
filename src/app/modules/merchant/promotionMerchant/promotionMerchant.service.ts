@@ -157,7 +157,7 @@ const getDetailsOfMerchant = async (merchantId: string, userId?: string) => {
       // photo = cover photo (uploaded as `coverPhoto` from the dashboard)
       // address/displayAddress/city/country: details screen par poora pata + mulk
       .select(
-        "firstName businessName location profile photo website address displayAddress city country"
+        "fullName businessName location profile photo website address displayAddress city country"
       )
       .lean(),
     userId ? User.findById(userId).select("status").lean() : Promise.resolve(null),
@@ -314,7 +314,7 @@ const getPopularMerchantsFromDB = async () => {
         _id: 1,
         totalPromotions: 1,
 
-        firstName: "$merchant.firstName",
+        fullName: "$merchant.fullName",
         businessName: "$merchant.businessName",
         email: "$merchant.email",
         profile: "$merchant.profile",

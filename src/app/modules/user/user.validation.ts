@@ -3,8 +3,8 @@ import { USER_ROLES } from "../../../enums/user";
 
 const createUserZodSchema = z.object({
   body: z.object({
-    firstName: z.string({
-      required_error: "First name is required",
+    fullName: z.string({
+      required_error: "Full name is required",
     }),
 
     country: z
@@ -47,9 +47,7 @@ const createUserZodSchema = z.object({
 
 const updateUserZodSchema = z.object({
   body: z.object({
-    firstName: z.string().optional(),
-
-    lastName: z.string().optional(),
+    fullName: z.string().optional(),
 
     appId: z.string().optional(),
 

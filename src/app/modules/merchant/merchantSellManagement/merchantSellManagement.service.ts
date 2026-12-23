@@ -787,7 +787,7 @@ const getPointsHistory = async (
 
   const history = await Sell.find(query)
     .sort({ createdAt: -1 })
-    .populate("merchantId", "businessName shopName firstName profile")
+    .populate("merchantId", "businessName shopName fullName profile")
     .lean();
 
   const result: any[] = [];
@@ -798,7 +798,7 @@ const getPointsHistory = async (
     const merchantName =
       merchant?.businessName ||
       merchant?.shopName ||
-      merchant?.firstName ||
+      merchant?.fullName ||
       "";
 
     const ratingDoc =
@@ -887,7 +887,7 @@ const getUserFullTransactions = async (
     Sell.countDocuments(query),
     Sell.find(query)
       .populate("merchantId", "name businessName shopName")
-      .populate("userId", "firstName lastName email phone profile customUserId country")
+      .populate("userId", "fullName email phone profile customUserId country")
       .populate("digitalCardId", "cardCode availablePoints")
       .sort({ createdAt: -1 })
       .skip(skip)
@@ -938,7 +938,7 @@ const getMerchantSalesFromDB = async (merchantId: string, query: Record<string, 
   const skip = (page - 1) * limit;
 
   let sales = await Sell.find({ merchantId, status: "completed", ...dateFilter })
-    .populate("userId", "firstName lastName email phone profile customUserId")
+    .populate("userId", "fullName email phone profile customUserId")
     .populate("digitalCardId", "cardCode")
     .sort({ createdAt: -1 })
     .skip(skip)
@@ -954,8 +954,7 @@ const getMerchantSalesFromDB = async (merchantId: string, query: Record<string, 
       const u = tx.userId || {};
       const c = tx.digitalCardId || {};
       return (
-        u.firstName?.toLowerCase().includes(searchTerm) ||
-        u.lastName?.toLowerCase().includes(searchTerm) ||
+        u.fullName?.toLowerCase().includes(searchTerm) ||
         u.email?.toLowerCase().includes(searchTerm) ||
         u.phone?.toLowerCase().includes(searchTerm) ||
         c.cardCode?.toLowerCase().includes(searchTerm)
@@ -971,7 +970,7 @@ const getMerchantSalesFromDB = async (merchantId: string, query: Record<string, 
 
   const transactionData = sales.map((tx: any) => ({
     _id: tx.userId?._id,
-    name: `${tx.userId?.firstName || ""} ${tx.userId?.lastName || ""}`.trim(),
+    name: tx.userId?.fullName || "",
     email: tx.userId?.email,
     phone: tx.userId?.phone,
     profile: tx.userId?.profile,
@@ -1014,9 +1013,9 @@ const getMerchantCustomersListFromDB = async (merchantId: string, query: Record<
     status: "completed",
     ...dateFilter,
   })
-    .populate("userId", "firstName lastName email phone profile customUserId country")
+    .populate("userId", "fullName email phone profile customUserId country")
     .populate("digitalCardId", "cardCode availablePoints tier createdAt")
-    .populate("merchantId", "businessName shopName firstName")
+    .populate("merchantId", "businessName shopName fullName")
     .lean();
 
   if (!sales.length) {
@@ -1027,7 +1026,7 @@ const getMerchantCustomersListFromDB = async (merchantId: string, query: Record<
   if (searchTerm) {
     filteredSales = sales.filter((tx: any) => {
       const user = tx.userId || {};
-      const fullName = `${user.firstName || ""} ${user.lastName || ""}`.toLowerCase();
+      const fullName = (user.fullName || "").toLowerCase();
       const customId = (user.customUserId || "").toLowerCase();
       const country = (user.country || "").toLowerCase();
       return fullName.includes(searchTerm) || customId.includes(searchTerm) || country.includes(searchTerm);
@@ -1061,7 +1060,7 @@ const getMerchantCustomersListFromDB = async (merchantId: string, query: Record<
       const ratingData = ratingMap[userId];
       userMap[userId] = {
         _id: userId,
-        name: `${user.firstName} ${user.lastName || ""}`.trim(),
+        name: user.fullName || "",
         email: user.email,
         phone: user.phone,
         country: user.country,
@@ -1075,7 +1074,7 @@ const getMerchantCustomersListFromDB = async (merchantId: string, query: Record<
         availablePoints: tx.digitalCardId?.availablePoints || 0,
         tier: tx.digitalCardId?.tier || "",
         createdAt: tx.digitalCardId?.createdAt || null,
-        salesRep: tx.merchantId?.businessName || tx.merchantId?.shopName || tx.merchantId?.firstName || "",
+        salesRep: tx.merchantId?.businessName || tx.merchantId?.shopName || tx.merchantId?.fullName || "",
         rating: ratingData ? Number((ratingData.total / ratingData.count).toFixed(1)) : null,
         ratingCount: ratingData?.count || 0,
         ratingComments: ratingData?.comments || [],
@@ -1133,8 +1132,7 @@ const getRecentMerchantCustomersListFromDB = async (merchantId: string, query: R
       $match: searchTerm
         ? {
             $or: [
-              { "user.firstName": { $regex: searchTerm, $options: "i" } },
-              { "user.lastName": { $regex: searchTerm, $options: "i" } },
+              { "user.fullName": { $regex: searchTerm, $options: "i" } },
               { "user.customUserId": { $regex: searchTerm, $options: "i" } },
               { "user.country": { $regex: searchTerm, $options: "i" } },
             ],
@@ -1150,7 +1148,7 @@ const getRecentMerchantCustomersListFromDB = async (merchantId: string, query: R
 
   const paginated = customers.slice(skip, skip + limit).map((c: any) => ({
     _id: c._id,
-    name: `${c.user.firstName} ${c.user.lastName || ""}`.trim(),
+    name: c.user.fullName || "",
     email: c.user.email,
     phone: c.user.phone,
     country: c.user.country,
@@ -1225,13 +1223,13 @@ const exportMerchantCustomersFromDB = async (
     query
   )
     .filter()
-    .search(["userId.firstName", "userId.lastName"])
+    .search(["userId.fullName"])
     .sort()
     .populate(["userId", "digitalCardId", "merchantId"], {
       userId:
-        "firstName lastName email phone profile customUserId country",
+        "fullName email phone profile customUserId country",
       digitalCardId: "cardCode availablePoints createdAt",
-      merchantId: "businessName shopName firstName",
+      merchantId: "businessName shopName fullName",
     });
 
   const sales = await queryBuilder.modelQuery.lean();
@@ -1281,7 +1279,7 @@ const exportMerchantCustomersFromDB = async (
 
     if (!userMap[userId]) {
       userMap[userId] = {
-        Name: `${user.firstName} ${user.lastName || ""}`.trim(),
+        Name: user.fullName || "",
         Email: user.email,
         Phone: user.phone,
         Country: user.country,
@@ -1297,7 +1295,7 @@ const exportMerchantCustomersFromDB = async (
         SalesRep:
           tx.merchantId?.businessName ||
           tx.merchantId?.shopName ||
-          tx.merchantId?.firstName ||
+          tx.merchantId?.fullName ||
           "",
         Rating: ratingMap[userId]?.rating || null,
         RatingComment: ratingMap[userId]?.comment || null,
