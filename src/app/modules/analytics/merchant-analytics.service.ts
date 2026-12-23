@@ -2,6 +2,7 @@ import mongoose, { PipelineStage } from "mongoose";
 import { User } from "../user/user.model";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { AnalyticsFilters } from "./analytics.interface";
+import { containsMatch, exactMatch } from "../../../utils/regex";
 
 const monthNames = [
   "Jan",
@@ -44,18 +45,12 @@ const getMerchantAnalytics = async (
   }
 
   if (filters?.customerName) {
-    merchantMatch.fullName = {
-      $regex: filters.customerName,
-      $options: "i",
-    };
+    merchantMatch.fullName = containsMatch(filters.customerName);
   }
 
   // ✅ FIX: ONLY ONE CITY FILTER (location → city)
   if (filters?.location) {
-    merchantMatch.city = {
-      $regex: filters.location.trim(),
-      $options: "i",
-    };
+    merchantMatch.city = exactMatch(filters.location);
   }
 
   if (filters?.subscriptionStatus) {
@@ -192,25 +187,16 @@ const getMerchantAnalytics = async (
         }),
 
         ...(filters?.location && {
-          "user.city": {
-            $regex: filters.location.trim(),
-            $options: "i",
-          },
+          "user.city": exactMatch(filters.location),
         }),
 
         ...(filters?.customerName && {
           $or: [
             {
-              "user.fullName": {
-                $regex: filters.customerName,
-                $options: "i",
-              },
+              "user.fullName": containsMatch(filters.customerName),
             },
             {
-              "user.businessName": {
-                $regex: filters.customerName,
-                $options: "i",
-              },
+              "user.businessName": containsMatch(filters.customerName),
             },
           ],
         }),
@@ -328,34 +314,22 @@ const getMerchantAnalyticsExport = async (
 
   // subscription
   if (filters?.subscriptionStatus) {
-    merchantMatch.subscription = {
-      $regex: filters.subscriptionStatus,
-      $options: "i",
-    };
+    merchantMatch.subscription = containsMatch(filters.subscriptionStatus);
   }
 
   // payment
   if (filters?.paymentStatus) {
-    merchantMatch.paymentStatus = {
-      $regex: filters.paymentStatus,
-      $options: "i",
-    };
+    merchantMatch.paymentStatus = containsMatch(filters.paymentStatus);
   }
 
   // city OR location (UNIFIED FIX)
   if (filters?.city || filters?.location) {
-    merchantMatch.city = {
-      $regex: filters.city || filters.location,
-      $options: "i",
-    };
+    merchantMatch.city = exactMatch(filters.city || filters.location);
   }
 
   // name
   if (filters?.customerName) {
-    merchantMatch.fullName = {
-      $regex: filters.customerName,
-      $options: "i",
-    };
+    merchantMatch.fullName = containsMatch(filters.customerName);
   }
 
   // ===================== STEP 1: GET MERCHANTS =====================

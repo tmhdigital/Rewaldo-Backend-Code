@@ -48,13 +48,13 @@ router.get(
 
 router.get(
   "/customer/export",
-  // auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
+  auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN, USER_ROLES.ADMIN_REP),
   AnalyticsController.exportCustomerAnalytics
 );
 
 router.get(
   "/customer/monthly/export",
-  // auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
+  auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN, USER_ROLES.ADMIN_REP),
   AnalyticsController.exportCustomerMonthlyData
 );
 
@@ -65,5 +65,5 @@ router.get("/accountings/revenue-per-user/export", auth(USER_ROLES.SUPER_ADMIN, 
 router.get("/accountings/cash-collection", auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN,USER_ROLES.VIEW_ADMIN,USER_ROLES.ADMIN_REP), AnalyticsController.getCashCollectionAnalytics)
 router.get("/accountings/cash-collection/export", auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN,USER_ROLES.ADMIN_REP), AnalyticsController.exportCashCollectionAnalytics)
 router.get("/accountings/cash-receivable", auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN,USER_ROLES.VIEW_ADMIN,USER_ROLES.ADMIN_REP), AnalyticsController.getCashReceivableAnalytics)
-router.get("/accountings/cash-receivable/export", AnalyticsController.exportCashReceivableAnalytics)
+router.get("/accountings/cash-receivable/export", auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN, USER_ROLES.ADMIN_REP), AnalyticsController.exportCashReceivableAnalytics)
 export const AnalyticsRoutes = router;
