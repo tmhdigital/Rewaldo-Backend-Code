@@ -10,6 +10,7 @@ import { IUser, UserModal } from "./user.interface";
 import bcrypt from "bcrypt";
 import config from "../../../config";
 import mongoose from "mongoose";
+import { CITY_MESSAGES, isAllowedCityValue } from "../../../utils/city";
 
 const isValidSocketId = (id: string) => {
   if (typeof id !== "string") return false;
@@ -101,7 +102,21 @@ const userSchema = new Schema<IUser, UserModal>(
 
     country: { type: String },
     website: { type: String },
-    city: { type: String },
+    city: {
+      type: String,
+      validate: {
+        // Koi naya rasta applyCityToPayload bhool jaye to bhi list se bahar
+        // city save na ho. Purani value (e.g. "Punjab") tab tak nahi rokte
+        // jab tak city khud na badli jaye, warna un users ki har save fail hoti.
+        validator: function (this: any, value: unknown) {
+          if (this && typeof this.isModified === "function" && !this.isNew && !this.isModified("city")) {
+            return true;
+          }
+          return isAllowedCityValue(value);
+        },
+        message: CITY_MESSAGES.invalid,
+      },
+    },
     service: { type: String },
     about: { type: String },
 

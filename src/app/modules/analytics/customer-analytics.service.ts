@@ -3,6 +3,7 @@ import mongoose, { PipelineStage } from "mongoose";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { AnalyticsFilters } from "./analytics.interface";
 import ExcelJS from "exceljs";
+import { containsMatch, exactMatch } from "../../../utils/regex";
 
 const monthNames = [
   "Jan",
@@ -60,22 +61,14 @@ const getBusinessCustomerAnalytics = async (
   }
 
   if (filters?.customerName) {
-    matchCustomer["customer.fullName"] = {
-      $regex: filters.customerName,
-      $options: "i",
-    };
+    matchCustomer["customer.fullName"] = containsMatch(filters.customerName);
   }
 
   /* ---------------- City Filter ---------------- */
   const cityValue = filters?.location; // 👈 frontend from location
 
   if (cityValue) {
-    const city = cityValue.trim();
-    const cityRegex = new RegExp(city, "i");
-
-    matchCustomer["customer.city"] = {
-      $regex: cityRegex,
-    };
+    matchCustomer["customer.city"] = exactMatch(cityValue);
   }
 
   const customerMatchStage: PipelineStage[] = Object.keys(matchCustomer).length
@@ -248,17 +241,11 @@ const exportBusinessCustomerAnalytics = async (
   }
 
   if (filters?.customerName) {
-    matchCustomer["customer.fullName"] = {
-      $regex: filters.customerName,
-      $options: "i",
-    };
+    matchCustomer["customer.fullName"] = containsMatch(filters.customerName);
   }
 
   if (filters?.location) {
-    matchCustomer["customer.address"] = {
-      $regex: filters.location,
-      $options: "i",
-    };
+    matchCustomer["customer.address"] = containsMatch(filters.location);
   }
 
   const customerMatchStage =
@@ -370,31 +357,19 @@ const getCustomerAnalytics = async (
     {
       $match: {
         ...(filters?.paymentStatus && {
-          "user.paymentStatus": {
-            $regex: `^${filters.paymentStatus}$`,
-            $options: "i",
-          },
+          "user.paymentStatus": exactMatch(filters.paymentStatus),
         }),
         ...(filters?.subscriptionStatus && {
           "user.subscription": filters.subscriptionStatus,
         }),
         ...(filters?.city && {
-          "user.city": {
-            $regex: `^${filters.city.trim()}$`,
-            $options: "i",
-          },
+          "user.city": exactMatch(filters.city),
         }),
         ...(filters?.customerName && {
-          "user.fullName": {
-            $regex: `^${filters.customerName.trim()}$`,
-            $options: "i",
-          },
+          "user.fullName": exactMatch(filters.customerName),
         }),
         ...(filters?.location && {
-          "user.address": {
-            $regex: filters.location,
-            $options: "i",
-          },
+          "user.address": containsMatch(filters.location),
         }),
       },
     },
@@ -460,16 +435,10 @@ const getCustomerAnalytics = async (
     {
       $match: {
         ...(filters?.city && {
-          "user.city": {
-            $regex: `^${filters.city.trim()}$`,
-            $options: "i",
-          },
+          "user.city": exactMatch(filters.city),
         }),
         ...(filters?.customerName && {
-          "user.fullName": {
-            $regex: `^${filters.customerName.trim()}$`,
-            $options: "i",
-          },
+          "user.fullName": exactMatch(filters.customerName),
         }),
       },
     },
@@ -496,31 +465,19 @@ const getCustomerAnalytics = async (
     {
       $match: {
         ...(filters?.paymentStatus && {
-          "user.paymentStatus": {
-            $regex: `^${filters.paymentStatus}$`,
-            $options: "i",
-          },
+          "user.paymentStatus": exactMatch(filters.paymentStatus),
         }),
         ...(filters?.subscriptionStatus && {
           "user.subscription": filters.subscriptionStatus,
         }),
         ...(filters?.city && {
-          "user.city": {
-            $regex: `^${filters.city.trim()}$`,
-            $options: "i",
-          },
+          "user.city": exactMatch(filters.city),
         }),
         ...(filters?.customerName && {
-          "user.fullName": {
-            $regex: `^${filters.customerName.trim()}$`,
-            $options: "i",
-          },
+          "user.fullName": exactMatch(filters.customerName),
         }),
         ...(filters?.location && {
-          "user.address": {
-            $regex: filters.location,
-            $options: "i",
-          },
+          "user.address": containsMatch(filters.location),
         }),
       },
     },
@@ -636,11 +593,11 @@ const getCustomerMonthlyReport = async (
     status: "completed",
   };
 
-  if (filters?.paymentStatus) match.paymentStatus = { $regex: filters.paymentStatus, $options: "i" };
+  if (filters?.paymentStatus) match.paymentStatus = containsMatch(filters.paymentStatus);
   if (filters?.subscriptionStatus) match["user.subscription"] = filters.subscriptionStatus;
-  if (filters?.customerName) match["user.fullName"] = { $regex: filters.customerName, $options: "i" };
-  if (filters?.location) match["user.address"] = { $regex: filters.location, $options: "i" };
-  if (filters?.city) match["user.city"] = { $regex: filters.city, $options: "i" };
+  if (filters?.customerName) match["user.fullName"] = containsMatch(filters.customerName);
+  if (filters?.location) match["user.address"] = containsMatch(filters.location);
+  if (filters?.city) match["user.city"] = exactMatch(filters.city);
 
   // ── Aggregate monthly data
   const monthlyPipeline: PipelineStage[] = [
@@ -738,39 +695,24 @@ const exportCustomerAnalytics = async (
     {
       $match: {
         ...(filters?.paymentStatus && {
-          "user.paymentStatus": {
-            $regex: `^${filters.paymentStatus}$`,
-            $options: "i",
-          },
+          "user.paymentStatus": exactMatch(filters.paymentStatus),
         }),
         ...(filters?.subscriptionStatus && {
           "user.subscription": filters.subscriptionStatus,
         }),
         ...(filters?.city && {
-          "user.city": {
-            $regex: filters.city,
-            $options: "i",
-          },
+          "user.city": exactMatch(filters.city),
         }),
         ...(filters?.location && {
-          "user.address": {
-            $regex: filters.location,
-            $options: "i",
-          },
+          "user.address": containsMatch(filters.location),
         }),
         ...(filters?.customerName && {
           $or: [
             {
-              "user.fullName": {
-                $regex: filters.customerName,
-                $options: "i",
-              },
+              "user.fullName": containsMatch(filters.customerName),
             },
             {
-              "user.businessName": {
-                $regex: filters.customerName,
-                $options: "i",
-              },
+              "user.businessName": containsMatch(filters.customerName),
             },
           ],
         }),

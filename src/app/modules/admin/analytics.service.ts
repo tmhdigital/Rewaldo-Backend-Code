@@ -4,6 +4,7 @@ import QueryBuilder from "../../../utils/queryBuilder";
 import { Rating } from "../customer/rating/rating.model";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import ExcelJS from "exceljs";
+import { containsMatch } from "../../../utils/regex";
 
 const exportMerchants = async (
   query: Record<string, unknown>,
@@ -34,19 +35,22 @@ const exportMerchants = async (
   /* ---------------- Address Filter ---------------- */
   if (address) {
     baseQuery = baseQuery.find({
-      address: { $regex: address as string, $options: "i" },
+      address: containsMatch(address),
     });
   }
 
   /* ---------------- Service Filter ---------------- */
   if (service) {
-    const serviceWords = (service as string).split(/\s+|,/);
+    const serviceWords = (service as string).split(/\s+|,/).filter(Boolean);
 
-    baseQuery = baseQuery.find({
-      $or: serviceWords.map((word) => ({
-        service: { $regex: word, $options: "i" },
-      })),
-    });
+    // Khaali $or Mongo mein error deta hai: sirf lafz hon tab filter lagao
+    if (serviceWords.length) {
+      baseQuery = baseQuery.find({
+        $or: serviceWords.map((word) => ({
+          service: containsMatch(word),
+        })),
+      });
+    }
   }
 
   /* ---------------- Radius Filter ---------------- */
