@@ -9,8 +9,7 @@ export interface IDigitalCard {
 
 export interface IMember {
   _id: Types.ObjectId;
-  firstName: string;
-  lastName: string;
+  fullName: string;
   email: string;
   phone: string;
   digitalCards?: IDigitalCard[];

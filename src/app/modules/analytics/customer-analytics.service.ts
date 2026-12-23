@@ -60,7 +60,7 @@ const getBusinessCustomerAnalytics = async (
   }
 
   if (filters?.customerName) {
-    matchCustomer["customer.firstName"] = {
+    matchCustomer["customer.fullName"] = {
       $regex: filters.customerName,
       $options: "i",
     };
@@ -108,7 +108,7 @@ const getBusinessCustomerAnalytics = async (
       $project: {
         _id: 0,
         customerId: "$customer.customUserId",
-        customerName: "$customer.firstName",
+        customerName: "$customer.fullName",
         subscriptionStatus: "$customer.subscription",
         paymentStatus: "$customer.paymentStatus",
         location: "$customer.address",
@@ -248,7 +248,7 @@ const exportBusinessCustomerAnalytics = async (
   }
 
   if (filters?.customerName) {
-    matchCustomer["customer.firstName"] = {
+    matchCustomer["customer.fullName"] = {
       $regex: filters.customerName,
       $options: "i",
     };
@@ -283,7 +283,7 @@ const exportBusinessCustomerAnalytics = async (
       $project: {
         _id: 0,
         customerId: "$customer.customUserId",
-        customerName: "$customer.firstName",
+        customerName: "$customer.fullName",
         subscriptionStatus: "$customer.subscription",
         location: "$customer.address",
         date: "$createdAt",
@@ -385,7 +385,7 @@ const getCustomerAnalytics = async (
           },
         }),
         ...(filters?.customerName && {
-          "user.firstName": {
+          "user.fullName": {
             $regex: `^${filters.customerName.trim()}$`,
             $options: "i",
           },
@@ -404,7 +404,7 @@ const getCustomerAnalytics = async (
       $group: {
         _id: "$user._id",
         customUserId: { $first: "$user.customUserId" },
-        customerName: { $first: "$user.firstName" },
+        customerName: { $first: "$user.fullName" },
         location: { $first: "$user.address" },
         subscriptionStatus: { $first: "$user.subscription" },
         paymentStatus: { $first: "$user.paymentStatus" },
@@ -466,7 +466,7 @@ const getCustomerAnalytics = async (
           },
         }),
         ...(filters?.customerName && {
-          "user.firstName": {
+          "user.fullName": {
             $regex: `^${filters.customerName.trim()}$`,
             $options: "i",
           },
@@ -511,7 +511,7 @@ const getCustomerAnalytics = async (
           },
         }),
         ...(filters?.customerName && {
-          "user.firstName": {
+          "user.fullName": {
             $regex: `^${filters.customerName.trim()}$`,
             $options: "i",
           },
@@ -638,7 +638,7 @@ const getCustomerMonthlyReport = async (
 
   if (filters?.paymentStatus) match.paymentStatus = { $regex: filters.paymentStatus, $options: "i" };
   if (filters?.subscriptionStatus) match["user.subscription"] = filters.subscriptionStatus;
-  if (filters?.customerName) match["user.firstName"] = { $regex: filters.customerName, $options: "i" };
+  if (filters?.customerName) match["user.fullName"] = { $regex: filters.customerName, $options: "i" };
   if (filters?.location) match["user.address"] = { $regex: filters.location, $options: "i" };
   if (filters?.city) match["user.city"] = { $regex: filters.city, $options: "i" };
 
@@ -761,7 +761,7 @@ const exportCustomerAnalytics = async (
         ...(filters?.customerName && {
           $or: [
             {
-              "user.firstName": {
+              "user.fullName": {
                 $regex: filters.customerName,
                 $options: "i",
               },
@@ -782,7 +782,7 @@ const exportCustomerAnalytics = async (
       $group: {
         _id: "$user._id",
         customUserId: { $first: "$user.customUserId" },
-        customerName: { $first: "$user.firstName" },
+        customerName: { $first: "$user.fullName" },
         location: { $first: "$user.address" },
         city: { $first: "$user.city" },
         subscriptionStatus: { $first: "$user.subscription" },

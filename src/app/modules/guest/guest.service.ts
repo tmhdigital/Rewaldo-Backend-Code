@@ -35,7 +35,7 @@ const LIVE_MERCHANT_FILTER = {
 
 // Public merchant fields only.
 const MERCHANT_PUBLIC_FIELDS =
-  "firstName businessName profile photo website address displayAddress city country service location";
+  "fullName businessName profile photo website address displayAddress city country service location";
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -112,7 +112,7 @@ const getMerchants = async (query: Record<string, unknown>) => {
     const rx = { $regex: escapeRegex(searchTerm), $options: "i" };
     base.$or = [
       { businessName: rx },
-      { firstName: rx },
+      { fullName: rx },
       { service: rx },
       { address: rx },
       { displayAddress: rx },
@@ -193,7 +193,7 @@ const getPopularMerchants = async () => {
         // let/pipeline form works on MongoDB 3.6+ (localField + pipeline needs 5.0)
         pipeline: [
           { $match: { $expr: { $eq: ["$_id", "$$mid"] }, ...LIVE_MERCHANT_FILTER } },
-          { $project: { firstName: 1, businessName: 1, profile: 1 } },
+          { $project: { fullName: 1, businessName: 1, profile: 1 } },
         ],
       },
     },
@@ -203,7 +203,7 @@ const getPopularMerchants = async () => {
       $project: {
         _id: 1,
         totalPromotions: 1,
-        firstName: "$merchant.firstName",
+        fullName: "$merchant.fullName",
         businessName: "$merchant.businessName",
         profile: "$merchant.profile",
       },

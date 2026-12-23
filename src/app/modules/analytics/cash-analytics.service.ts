@@ -54,7 +54,7 @@ const getRevenuePerUser = async ({
       $group: {
         _id: "$user._id",
         customerId: { $first: "$user.customUserId" },
-        customerName: { $first: "$user.firstName" },
+        customerName: { $first: "$user.fullName" },
         totalTransactions: { $sum: 1 },
         totalRevenue: { $sum: "$price" },
         firstTransaction: { $min: "$createdAt" },

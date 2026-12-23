@@ -164,7 +164,7 @@ const getAdminPushHistory = async (query: Record<string, unknown>) => {
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
-      .populate("createdBy", "firstName lastName email")
+      .populate("createdBy", "fullName email")
       .select("title body attachments audience recipientCount pushSuccessCount pushFailureCount createdBy createdAt")
       .lean(),
     Notification.countDocuments(filter),

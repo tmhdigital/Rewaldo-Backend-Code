@@ -37,7 +37,7 @@ const getPointRedeemedAnalytics = async ({
       $group: {
         _id: "$user._id",
         customerId: { $first: "$user.customUserId" },
-        customerName: { $first: "$user.firstName" },
+        customerName: { $first: "$user.fullName" },
         totalPointsRedeemed: { $sum: "$points" },
         redemptionCount: { $sum: 1 },
       },

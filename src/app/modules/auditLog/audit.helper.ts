@@ -108,10 +108,10 @@ export const auditSnapshot = async (
   }
 };
 
-/** User ka dikhane wala naam: merchant ka business name, warna first + last. */
+/** User ka dikhane wala naam: merchant ka business name, warna full name. */
 export const displayName = (u?: AnyRecord | null): string => {
   if (!u) return "";
-  const person = [u.firstName, u.lastName].filter(Boolean).join(" ").trim();
+  const person = u.fullName || "";
   const isMerchant = typeof u.role === "string" && u.role.includes("MERCHANT");
   if (isMerchant && u.businessName) return u.businessName;
   return person || u.businessName || u.email || "";
@@ -293,7 +293,7 @@ const writeLog = async (actor: AuditActor, context: RequestContext, input: Audit
   // yahan background mein parhte hain.
   if (actor.userId && (!actor.name || !actor.role || !actor.email)) {
     const u = await User.findById(String(actor.userId))
-      .select("firstName lastName businessName email role")
+      .select("fullName businessName email role")
       .lean<AnyRecord>();
     if (u) {
       actor.name = actor.name || displayName(u);
@@ -368,9 +368,9 @@ export const auditReferral = (req: Request, userId: unknown, referralId: unknown
   setImmediate(async () => {
     try {
       const referrer: AnyRecord | null = await User.findOne({ referenceId: referralId })
-        .select('firstName lastName')
+        .select('fullName')
         .lean<AnyRecord>();
-      const referrerName = [referrer?.firstName, referrer?.lastName].filter(Boolean).join(' ');
+      const referrerName = referrer?.fullName || "";
       auditLog(req, {
         action: 'REFERRAL_APPLIED',
         actor: { userId: userId as string },

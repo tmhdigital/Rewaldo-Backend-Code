@@ -61,12 +61,12 @@ const assertNoLiveAccount = async (email?: string, phone?: string) => {
 
 /** Sends the same code by SMS and email, in the background. */
 const deliverSignupOtp = (
-  pending: Pick<IPendingSignup, "firstName" | "email" | "phone">,
+  pending: Pick<IPendingSignup, "fullName" | "email" | "phone">,
   otp: number
 ) => {
   if (pending.email) {
     const template = emailTemplate.createAccount({
-      name: pending.firstName || "User",
+      name: pending.fullName || "User",
       otp,
       email: pending.email,
     });
@@ -107,7 +107,7 @@ export const startSignupToDB = async (
   const phone = normalizePhone(payload.phone);
   // Required by createUserZodSchema
   const password = String(payload.password ?? "");
-  const firstName = String(payload.firstName ?? "");
+  const fullName = String(payload.fullName ?? "");
 
   await assertNoLiveAccount(email, phone);
 
@@ -144,8 +144,7 @@ export const startSignupToDB = async (
       throw new ApiError(StatusCodes.BAD_REQUEST, otpWaitMessage(wait));
     }
     const current = only.p;
-    current.firstName = firstName;
-    current.lastName = payload.lastName;
+    current.fullName = fullName;
     current.country = payload.country;
     current.city = payload.city;
     current.referredId = payload.referredId?.trim();
@@ -170,8 +169,7 @@ export const startSignupToDB = async (
   const passwordHash = await bcrypt.hash(password, Number(config.bcrypt_salt_rounds));
 
   const pending = await PendingSignup.create({
-    firstName,
-    lastName: payload.lastName,
+    fullName,
     email,
     phone,
     password: passwordHash,
@@ -292,8 +290,7 @@ export const completeSignupFromPending = async (
   ]);
 
   const doc = new User({
-    firstName: pending.firstName,
-    lastName: pending.lastName,
+    fullName: pending.fullName,
     email,
     phone,
     password: pending.password, // already a bcrypt hash
@@ -338,7 +335,7 @@ export const completeSignupFromPending = async (
     sendNotification({
       userIds: [superAdmin._id.toString()],
       title: "A new user has registered",
-      body: `User ${user.firstName} has registered with the role ${user.role}.`,
+      body: `User ${user.fullName} has registered with the role ${user.role}.`,
       type: NotificationType.SYSTEM,
     }).catch((err) => logger.error("Signup admin notification failed", err));
   }

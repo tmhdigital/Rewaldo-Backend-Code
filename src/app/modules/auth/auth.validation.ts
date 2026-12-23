@@ -139,8 +139,7 @@ const appleLoginZodSchema = z.object({
     // One-time code, exchanged for the refresh token used to revoke on delete
     authorizationCode: z.string().optional(),
     // Apple shares the name only on the first sign-in
-    firstName: z.string().optional(),
-    lastName: z.string().optional(),
+    fullName: z.string().optional(),
     fcmToken: z.string().optional(),
   }),
 });

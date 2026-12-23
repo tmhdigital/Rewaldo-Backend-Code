@@ -294,7 +294,7 @@ const getUserDigitalCards = async (
         $or: [
           { cardCode: { $regex: searchTerm, $options: "i" } },
           { "merchant.businessName": { $regex: searchTerm, $options: "i" } },
-          { "merchant.firstName": { $regex: searchTerm, $options: "i" } },
+          { "merchant.fullName": { $regex: searchTerm, $options: "i" } },
         ],
       },
     });
@@ -318,7 +318,7 @@ const getUserDigitalCards = async (
             updatedAt: 1,
             merchant: {
               _id: "$merchant._id",
-              firstName: "$merchant.firstName",
+              fullName: "$merchant.fullName",
               businessName: "$merchant.businessName",
               profile: "$merchant.profile",
             },

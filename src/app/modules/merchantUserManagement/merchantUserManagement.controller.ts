@@ -7,7 +7,7 @@ import { UserService } from "./merchantUserManagement.service";
 import { auditLog, auditSnapshot, displayName } from "../auditLog/audit.helper";
 import { User } from "../user/user.model";
 
-const STAFF_AUDIT_FIELDS = ["firstName", "lastName", "email", "phone", "role", "pages", "status"];
+const STAFF_AUDIT_FIELDS = ["fullName", "email", "phone", "role", "pages", "status"];
 
 // ---------------- Create User ----------------
  const createUser = catchAsync(async (req: any, res: Response) => {

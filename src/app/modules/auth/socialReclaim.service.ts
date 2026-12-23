@@ -20,22 +20,20 @@ export const reclaimUnverifiedAccount = async (
   opts: {
     provider: 'google' | 'apple';
     providerId: string;
-    firstName: string;
-    lastName?: string;
+    fullName: string;
     profile?: string;
   }
 ) => {
   const current = await User.findById(userId).select('role').lean();
 
   const set: Record<string, unknown> = {
-    firstName: opts.firstName,
+    fullName: opts.fullName,
     [opts.provider === 'google' ? 'googleId' : 'appleId']: opts.providerId,
     authProviders: [opts.provider],
     verified: true,
     role: USER_ROLES.USER,
     status: USER_STATUS.ACTIVE,
   };
-  if (opts.lastName) set.lastName = opts.lastName;
   if (opts.profile) set.profile = opts.profile;
 
   // A merchant-style id from a merchant signup becomes a customer id
@@ -56,7 +54,6 @@ export const reclaimUnverifiedAccount = async (
     country: 1,
     city: 1,
   };
-  if (!opts.lastName) unset.lastName = 1;
   if (!opts.profile) unset.profile = 1;
 
   await User.updateOne({ _id: userId }, { $set: set, $unset: unset });

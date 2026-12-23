@@ -45,7 +45,7 @@ const auditSalesRep = (
     try {
       const entry: any = await SalesRep.findById(id).select("customerId salesRepName").lean();
       const client: any = entry?.customerId
-        ? await User.findById(entry.customerId).select("firstName lastName businessName role email").lean()
+        ? await User.findById(entry.customerId).select("fullName businessName role email").lean()
         : null;
       const clientName = displayName(client) || "client";
       auditLog(req, {

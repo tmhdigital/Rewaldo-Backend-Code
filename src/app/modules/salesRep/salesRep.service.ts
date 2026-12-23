@@ -101,14 +101,14 @@ const createSalesRepData = async (user: JwtPayload, packageId: string) => {
 const getSalesRepData = async (query: Record<string, unknown>) => {
   const baseQuery = SalesRep.find().populate(
     "customerId",
-    "customUserId firstName lastName email phone  paymentStatus subscription"
+    "customUserId fullName email phone  paymentStatus subscription"
   );
 
   const salesRepQuery = new QueryBuilder(baseQuery, query)
     .paginate()
     .filter()
     .sort()
-    .search(["firstName", "lastName", "email"]);
+    .search(["fullName", "email"]);
 
   const [salesRep, pagination] = await Promise.all([
     salesRepQuery.modelQuery.lean(),
@@ -133,7 +133,7 @@ const updateUserAcknowledgeStatus = async (dataId: string, salesRepId: string) =
   const result = await SalesRep.findByIdAndUpdate(
     dataId,
     {
-      salesRepName: `${salesRep?.firstName} ${salesRep?.lastName ?? ""}`.trim(),
+      salesRepName: salesRep?.fullName || "",
       salesRepReferralId: salesRep.referenceId,
       acknowledged: true,
       acknowledgeDate: new Date(),
@@ -259,11 +259,11 @@ const validateToken = async (userId: string, token: string) => {
   })
   if (referralResult && !referralResult.completed) {
 
-    const referredUser = await User.findById(userId).select("firstName lastName");
-    const referrerUser = await User.findById(referralResult.referrer).select("firstName lastName");
+    const referredUser = await User.findById(userId).select("fullName");
+    const referrerUser = await User.findById(referralResult.referrer).select("fullName");
 
-    const referredUserName = `${referredUser?.firstName || ""} ${referredUser?.lastName || ""}`.trim();
-    const referrerUserName = `${referrerUser?.firstName || ""} ${referrerUser?.lastName || ""}`.trim();
+    const referredUserName = referredUser?.fullName || "";
+    const referrerUserName = referrerUser?.fullName || "";
 
     // Create point transactions
     await PointTransaction.create({
@@ -348,7 +348,7 @@ const activateAccount = async (id: string) => {
       subscription: SUBSCRIPTION_STATUS.ACTIVE,
       isUserWaiting: false,
     },
-    { new: true, upsert: true, select: "email fcmToken firstName lastName points referredInfo" }
+    { new: true, upsert: true, select: "email fcmToken fullName points referredInfo" }
   );
 
 

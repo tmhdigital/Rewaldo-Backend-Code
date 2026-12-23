@@ -31,10 +31,10 @@ const getAllMembers = async (
 
   // 2️⃣ Query Builder for members
   const qb = new QueryBuilder(
-    User.find({ _id: { $in: buyerIds } }).select("firstName location status "),
+    User.find({ _id: { $in: buyerIds } }).select("fullName location status "),
     query
   )
-    .search(["firstName", "lastName", "email", "phone"])
+    .search(["fullName", "email", "phone"])
     .filter()
     .sort()
     .paginate()
@@ -76,7 +76,7 @@ const getSingleMember = async (merchantId: string, userId: string) => {
   if (!bought) return null;
 
   const member = await User.findById(userId)
-    .select("firstName lastName email phone")
+    .select("fullName email phone")
     .lean();
 
   const digitalCards = await DigitalCard.find({ userId, merchantId })

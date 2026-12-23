@@ -6,8 +6,7 @@ import { Schema, model, Document } from "mongoose";
  * are removed by the cleanupPendingSignups cron job.
  */
 export interface IPendingSignup extends Document {
-  firstName: string;
-  lastName?: string;
+  fullName: string;
   email?: string;
   phone?: string;
   password: string; // bcrypt hash
@@ -26,8 +25,7 @@ export interface IPendingSignup extends Document {
 
 const pendingSignupSchema = new Schema<IPendingSignup>(
   {
-    firstName: { type: String, required: true },
-    lastName: { type: String },
+    fullName: { type: String, required: true, trim: true },
     email: { type: String, lowercase: true, trim: true, index: true },
     phone: { type: String, trim: true, index: true },
     password: { type: String, required: true, select: 0 },

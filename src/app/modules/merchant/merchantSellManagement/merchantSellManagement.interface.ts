@@ -3,8 +3,7 @@ import { Types } from "mongoose";
 
 export interface IUser {
   _id: Types.ObjectId;
-  firstName: string;
-  lastName?: string;
+  fullName: string;
   email?: string;
 }
 

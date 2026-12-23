@@ -69,7 +69,7 @@ const getMerchantAndCustomersForNotification = async (
   filterId: string
 ) => {
   const fullUser = await User.findById(filterId).select(
-    "_id firstName businessName"
+    "_id fullName businessName"
   );
 
   const customerIds = await Sell.find({
@@ -82,7 +82,7 @@ const getMerchantAndCustomersForNotification = async (
   if (customerIds?.length) {
     const customers = await User.find({
       _id: { $in: customerIds },
-    }).select("_id firstName socketIds");
+    }).select("_id fullName socketIds");
 
     customerSocketIds = customers.map((c) =>
       c._id.toString()

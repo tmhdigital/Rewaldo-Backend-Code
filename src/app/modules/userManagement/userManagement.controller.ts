@@ -7,7 +7,7 @@ import { auditLog, auditSnapshot, displayName } from "../auditLog/audit.helper";
 import { User } from "../user/user.model";
 import { endSessionsForUser } from "../auditLog/userSession.service";
 
-const PERSON_FIELDS = ["firstName", "lastName", "businessName", "email", "role"];
+const PERSON_FIELDS = ["fullName", "businessName", "email", "role"];
 const diffFields = (payload: Record<string, unknown>) =>
   Object.keys(payload || {}).filter((k) => !["password", "confirmPassword", "data"].includes(k));
 

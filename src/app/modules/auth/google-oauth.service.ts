@@ -36,6 +36,11 @@ export const googleLoginToDB = async (idToken: string, fcmToken?: string) => {
   }
   const email = payload.email.toLowerCase();
   const googleId = payload.sub;
+  // Google sends the name in two parts; we store one full name
+  const fullName =
+    [payload.given_name, payload.family_name].map((n) => n?.trim()).filter(Boolean).join(' ') ||
+    payload.name?.trim() ||
+    email.split('@')[0];
   let isFirstLogin = false;
   let user: any = await User.findOne({ email }).select('+password');
 
@@ -49,8 +54,7 @@ export const googleLoginToDB = async (idToken: string, fcmToken?: string) => {
     user = await reclaimUnverifiedAccount(user._id, {
       provider: 'google',
       providerId: googleId,
-      firstName: payload.given_name || payload.name || email.split('@')[0],
-      lastName: payload.given_name && payload.family_name ? payload.family_name : undefined,
+      fullName,
       profile: payload.picture,
     });
     isFirstLogin = true;
@@ -63,8 +67,7 @@ export const googleLoginToDB = async (idToken: string, fcmToken?: string) => {
       referenceId,
       customUserId,
       email,
-      firstName: payload.given_name || payload.name || email.split('@')[0],
-      ...(payload.given_name && payload.family_name && { lastName: payload.family_name }),
+      fullName,
       ...(payload.picture && { profile: payload.picture }),
       googleId,
       authProviders: ['google'],

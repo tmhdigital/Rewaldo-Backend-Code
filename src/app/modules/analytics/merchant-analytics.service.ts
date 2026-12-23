@@ -44,7 +44,7 @@ const getMerchantAnalytics = async (
   }
 
   if (filters?.customerName) {
-    merchantMatch.firstName = {
+    merchantMatch.fullName = {
       $regex: filters.customerName,
       $options: "i",
     };
@@ -127,7 +127,7 @@ const getMerchantAnalytics = async (
     {
       $project: {
         merchantId: "$_id",
-        merchantName: "$firstName",
+        merchantName: "$fullName",
         subscriptionStatus: "$subscription",
         location: "$address",
         businessName: 1,
@@ -201,7 +201,7 @@ const getMerchantAnalytics = async (
         ...(filters?.customerName && {
           $or: [
             {
-              "user.firstName": {
+              "user.fullName": {
                 $regex: filters.customerName,
                 $options: "i",
               },
@@ -352,7 +352,7 @@ const getMerchantAnalyticsExport = async (
 
   // name
   if (filters?.customerName) {
-    merchantMatch.firstName = {
+    merchantMatch.fullName = {
       $regex: filters.customerName,
       $options: "i",
     };
@@ -361,7 +361,7 @@ const getMerchantAnalyticsExport = async (
   // ===================== STEP 1: GET MERCHANTS =====================
   const merchants = await User.find(merchantMatch)
     .select(
-      "_id firstName lastName email phone city subscription paymentStatus customUserId createdAt"
+      "_id fullName email phone city subscription paymentStatus customUserId createdAt"
     )
     .lean<any[]>();
 
@@ -406,7 +406,7 @@ const getMerchantAnalyticsExport = async (
     return {
       merchantId: m._id.toString(),
       customUserId: m.customUserId,
-      merchantName: `${m.firstName || ""} ${m.lastName || ""}`.trim(),
+      merchantName: m.fullName || "",
       email: m.email,
       phone: m.phone,
       location: m.city,
