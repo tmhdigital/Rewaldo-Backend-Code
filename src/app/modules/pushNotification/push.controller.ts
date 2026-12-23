@@ -6,6 +6,7 @@ import { PushService, trustedPushImage } from "./push.service";
 import { StatusCodes } from "http-status-codes";
 import { getSingleFileUrl } from "../../../shared/getFilePath";
 import ApiError from "../../../errors/ApiErrors";
+import { merchantOwnerId } from "../../../shared/merchantOwner";
 import {
   adminPushSchema,
   merchantPushSchema,
@@ -56,8 +57,16 @@ const readMerchantPayload = (body: any): unknown => {
 };
 
 const sendMerchantPromotion = catchAsync(async (req: Request, res: Response) => {
-  const merchant = req.user as any;
-  const merchantId = merchant._id;
+  const sender = req.user as any;
+  // The owner's id, also when a staff member (Admin) sends: the customers,
+  // segments and the duplicate check all belong to the owner.
+  const merchantId = merchantOwnerId(sender);
+  if (!merchantId) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      "This account is not linked to a merchant"
+    );
+  }
 
   // Validated: types, lengths, segment list; unknown fields (and any "$"
   // operator objects) are dropped.
@@ -96,7 +105,11 @@ const sendMerchantPromotion = catchAsync(async (req: Request, res: Response) => 
     subscriptionType: payloadData.subscriptionType,
   };
 
-  const data = await PushService.sendMerchantPromotion(payload, merchantId);
+  const data = await PushService.sendMerchantPromotion(
+    payload,
+    merchantId,
+    String(sender._id)
+  );
 
   sendResponse(res, {
     success: true,
