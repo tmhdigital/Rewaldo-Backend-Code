@@ -11,9 +11,20 @@ import ApiError from "../errors/ApiErrors";
  * Apps ke andar ek fallback copy bhi hai (internet na ho ya API fail ho).
  * Wo copy agle app release par is list se mila dein.
  */
-// Object.freeze: TypeScript ka Readonly sirf compile time par hai; freeze ke
-// baghair run time par `push` se list badli ja sakti thi.
-const PAKISTAN_CITIES = Object.freeze([
+/** A→Z, chhote/bare huroof ka farq nahi (har jagah yehi order dikhta hai). */
+export const compareCityNames = (a: string, b: string) =>
+  a.localeCompare(b, "en", { sensitivity: "base" });
+
+/**
+ * Sorted, frozen copy. Nayi city list mein kahin bhi likh dein: API aur
+ * validation hamesha A→Z list dete hain.
+ * Object.freeze: TypeScript ka Readonly sirf compile time par hai; freeze ke
+ * baghair run time par `push` se list badli ja sakti thi.
+ */
+const sortedCities = (names: readonly string[]): readonly string[] =>
+  Object.freeze([...names].sort(compareCityNames));
+
+const PAKISTAN_CITIES = sortedCities([
   "Abbottabad",
   "Azad Kashmir",
   "Faisalabad",
@@ -35,7 +46,7 @@ const PAKISTAN_CITIES = Object.freeze([
   "Sialkot",
   "Taxila",
   "Wah Cantt",
-] as const);
+]);
 
 export const COUNTRY_CITIES: Readonly<Record<string, readonly string[]>> =
   Object.freeze({

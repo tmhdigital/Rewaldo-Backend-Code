@@ -1,6 +1,7 @@
 import {
   COUNTRY_CITIES,
   applyCityToPayload,
+  compareCityNames,
   isAllowedCityValue,
   resolveCity,
   resolveCountry,
@@ -13,7 +14,19 @@ describe("City list", () => {
   it("has unique Pakistan cities in alphabetical order", () => {
     expect(cities.length).toBeGreaterThan(0);
     expect(new Set(cities).size).toBe(cities.length);
-    expect([...cities]).toEqual([...cities].sort());
+    expect([...cities]).toEqual([...cities].sort(compareCityNames));
+  });
+
+  it("every country's list is A→Z (sorted by the server, not by hand)", () => {
+    for (const list of Object.values(COUNTRY_CITIES)) {
+      expect([...list]).toEqual([...list].sort(compareCityNames));
+    }
+  });
+
+  it("sorts A→Z ignoring upper/lower case", () => {
+    expect(
+      ["wah Cantt", "Abbottabad", "karachi", "Islamabad"].sort(compareCityNames)
+    ).toEqual(["Abbottabad", "Islamabad", "karachi", "wah Cantt"]);
   });
 
   it("cannot be changed at run time", () => {
