@@ -214,106 +214,6 @@ const getBusinessCustomerAnalytics = async (
   };
 };
 
-const exportBusinessCustomerAnalytics = async (
-  merchantId: string,
-  startDate?: string,
-  endDate?: string,
-  filters?: AnalyticsFilters
-) => {
-  /* ---------------- Base Match ---------------- */
-  const matchSell: Record<string, any> = {
-    merchantId: new mongoose.Types.ObjectId(merchantId),
-    status: "completed",
-  };
-
-  if (startDate && endDate) {
-    matchSell.createdAt = {
-      $gte: new Date(startDate),
-      $lte: new Date(endDate),
-    };
-  }
-
-  /* ---------------- Customer Filters ---------------- */
-  const matchCustomer: Record<string, any> = {};
-
-  if (filters?.subscriptionStatus) {
-    matchCustomer["customer.subscription"] = filters.subscriptionStatus;
-  }
-
-  if (filters?.customerName) {
-    matchCustomer["customer.fullName"] = containsMatch(filters.customerName);
-  }
-
-  if (filters?.location) {
-    matchCustomer["customer.address"] = containsMatch(filters.location);
-  }
-
-  const customerMatchStage =
-    Object.keys(matchCustomer).length > 0
-      ? [{ $match: matchCustomer }]
-      : [];
-
-  /* ---------------- Aggregation ---------------- */
-  const records = await Sell.aggregate([
-    { $match: matchSell },
-    {
-      $lookup: {
-        from: "users",
-        localField: "userId",
-        foreignField: "_id",
-        as: "customer",
-      },
-    },
-    { $unwind: "$customer" },
-    ...customerMatchStage,
-    {
-      $project: {
-        _id: 0,
-        customerId: "$customer.customUserId",
-        customerName: "$customer.fullName",
-        subscriptionStatus: "$customer.subscription",
-        location: "$customer.address",
-        date: "$createdAt",
-        revenue: "$discountedBill",
-        pointsAccumulated: "$pointsEarned",
-        pointsRedeemed: "$pointRedeemed",
-      },
-    },
-    { $sort: { date: -1 } },
-  ]);
-
-  /* ---------------- Excel Generate ---------------- */
-  const workbook = new ExcelJS.Workbook();
-  const worksheet = workbook.addWorksheet("Customer Analytics");
-
-  worksheet.columns = [
-    { header: "Customer ID", key: "customerId", width: 18 },
-    { header: "Customer Name", key: "customerName", width: 25 },
-    { header: "Subscription Status", key: "subscriptionStatus", width: 20 },
-    { header: "Location", key: "location", width: 30 },
-    { header: "Date", key: "date", width: 20 },
-    { header: "Revenue", key: "revenue", width: 15 },
-    { header: "Points Earned", key: "pointsAccumulated", width: 18 },
-    { header: "Points Redeemed", key: "pointsRedeemed", width: 18 },
-  ];
-
-  records.forEach((item) => {
-    worksheet.addRow({
-      customerId: item.customerId,
-      customerName: item.customerName,
-      subscriptionStatus: item.subscriptionStatus,
-      location: item.location,
-      date: new Date(item.date).toISOString(),
-      revenue: item.revenue,
-      pointsAccumulated: item.pointsAccumulated,
-      pointsRedeemed: item.pointsRedeemed,
-    });
-  });
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  return buffer;
-};
-
 const getCustomerAnalytics = async (
   startDate?: string,
   endDate?: string,
@@ -792,7 +692,6 @@ const exportCustomerAnalytics = async (
 
 export const CustomerAnalyticsService = {
   getBusinessCustomerAnalytics,
-  exportBusinessCustomerAnalytics,
   getCustomerAnalytics,
   getCustomerMonthlyReport,
   exportCustomerAnalytics,

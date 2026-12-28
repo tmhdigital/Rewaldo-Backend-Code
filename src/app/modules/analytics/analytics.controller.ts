@@ -9,6 +9,19 @@ import { PointAnalyticsService } from "./point-analytics.service";
 import * as ExcelJS from "exceljs";
 import { generateExcelBuffer } from "../../../helpers/excelExport";
 
+// Business customer report ke filters. Screen aur Excel export dono yahi
+// use karte hain, taake dono ke nateeje ek jaise hon.
+const businessCustomerFilters = (query: Request["query"]) => {
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  return {
+    subscriptionStatus: str(query.subscriptionStatus),
+    customerName: str(query.customerName),
+    location: str(query.location),
+    city: str(query.city),
+    paymentStatus: str(query.paymentStatus),
+  };
+};
+
 // User creates report
 const getBusinessCustomerAnalytics = catchAsync(
   async (req: Request, res: Response) => {
@@ -19,17 +32,7 @@ const getBusinessCustomerAnalytics = catchAsync(
     const isSubMerchant = user.isSubMerchant;
     const mainMerchantId = user.merchantId?.toString();
 
-    const {
-      startDate,
-      endDate,
-      page = "1",
-      limit = "10",
-      subscriptionStatus,
-      customerName,
-      location,
-      city,
-      paymentStatus
-    } = req.query;
+    const { startDate, endDate, page = "1", limit = "10" } = req.query;
 
     const result = await CustomerAnalyticsService.getBusinessCustomerAnalytics(
       merchantId,
@@ -37,13 +40,7 @@ const getBusinessCustomerAnalytics = catchAsync(
       endDate as string,
       Number(page),
       Number(limit),
-      {
-        subscriptionStatus: subscriptionStatus as string,
-        customerName: customerName as string,
-        location: location as string,
-        city: city as string,
-        paymentStatus: paymentStatus as string,
-      },
+      businessCustomerFilters(req.query),
       role,
       isSubMerchant,
       mainMerchantId
@@ -82,7 +79,8 @@ const exportBusinessCustomerAnalytics = catchAsync(
         endDate as string,
         1,
         10,
-        {}, // filters empty for export
+        // Screen par lage filters (city, membership waghera) export par bhi
+        businessCustomerFilters(req.query),
         user.role,
         user.isSubMerchant,
         user.merchantId?.toString()
