@@ -13,8 +13,6 @@ const createContact = catchAsync(async (req: Request, res: Response) => {
     email,
     subject,
     message,
-    // Logged-in sender, so admins can tell real members from guests
-    userId: (req.user as any)?._id,
   });
 
   sendResponse(res, {

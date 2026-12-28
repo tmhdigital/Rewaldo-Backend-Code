@@ -67,27 +67,6 @@ const getPromotionById = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-const createContact = catchAsync(async (req: Request, res: Response) => {
-  const { name, email, subject, message } = req.body;
-  const data = await GuestService.createContact({ name, email, subject, message });
-  sendResponse(res, {
-    statusCode: StatusCodes.CREATED,
-    success: true,
-    message: "Contact message submitted successfully",
-    data,
-  });
-});
-
-const createFeedback = catchAsync(async (req: Request, res: Response) => {
-  const data = await GuestService.createFeedback(req.body);
-  sendResponse(res, {
-    statusCode: StatusCodes.CREATED,
-    success: true,
-    message: "Thank you! Your feedback has been submitted",
-    data,
-  });
-});
-
 export const GuestController = {
   getMerchants,
   getPopularMerchants,
@@ -95,6 +74,4 @@ export const GuestController = {
   getPromotions,
   getPromotionsByCategory,
   getPromotionById,
-  createContact,
-  createFeedback,
 };

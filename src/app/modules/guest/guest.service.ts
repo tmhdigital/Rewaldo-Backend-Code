@@ -9,9 +9,7 @@ import { User } from "../user/user.model";
 import { Promotion } from "../merchant/promotionMerchant/promotionMerchant.model";
 import { PromotionService } from "../merchant/promotionMerchant/promotionMerchant.service";
 import { Rating } from "../customer/rating/rating.model";
-import { ContactService } from "../contactUs/contactUs.service";
-import { AppFeedback } from "../appFeedback/appFeedback.model";
-import { cacheDel, cacheGet, cacheSet } from "../../../utils/cache.util";
+import { cacheGet, cacheSet } from "../../../utils/cache.util";
 import { isValidPromotion } from "../../../shared/promotion/promotionFilter.util";
 
 const GUEST_SEGMENT = "all_customer";
@@ -272,35 +270,6 @@ const getPromotionById = async (id: string) => {
   return shaped;
 };
 
-/* ================= CONTACT US ================= */
-const createContact = async (payload: {
-  name: string;
-  email: string;
-  subject: string;
-  message?: string;
-}) => {
-  const saved = await ContactService.createContact({ ...payload, isGuest: true });
-  return { _id: saved._id };
-};
-
-/* ================= APP FEEDBACK ================= */
-const createFeedback = async (payload: Record<string, any>) => {
-  const created = await AppFeedback.create({
-    isGuest: true,
-    guestName: payload.guestName,
-    guestEmail: payload.guestEmail,
-    rating: payload.rating,
-    category: payload.category,
-    comment: payload.comment,
-    appVersion: payload.appVersion,
-    platform: payload.platform,
-    deviceModel: payload.deviceModel,
-  });
-  // Same summary cache key the admin list uses (appFeedback.service.ts).
-  await cacheDel("app-feedback:summary");
-  return { _id: created._id };
-};
-
 export const GuestService = {
   getMerchants,
   getPopularMerchants,
@@ -308,6 +277,4 @@ export const GuestService = {
   getPromotions,
   getPromotionsByCategory,
   getPromotionById,
-  createContact,
-  createFeedback,
 };
