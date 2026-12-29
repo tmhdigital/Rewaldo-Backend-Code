@@ -6,6 +6,7 @@ import { Subscription } from "../subscription/subscription.model";
 import { sendNotification } from "../../../helpers/notificationsHelper";
 import { NotificationType } from "../notification/notification.model";
 import { logger } from "../../../shared/logger";
+import { notificationLink } from "../../../shared/notificationLink";
 
 /**
  * ============================================================================
@@ -130,6 +131,7 @@ export const grantReferralBonusOnSubscription = async (params: {
       title: "Referral Bonus Earned",
       body: `${referredUserName} subscribed using your referral code. You earned ${referralPoints} points!`,
       type: NotificationType.REFERRAL,
+      metadata: notificationLink.referral(),
     });
 
     await sendNotification({
@@ -137,6 +139,7 @@ export const grantReferralBonusOnSubscription = async (params: {
       title: "Referral Applied",
       body: `You subscribed using the referral code of ${referrerUserName}.`,
       type: NotificationType.REFERRAL,
+      metadata: notificationLink.referral(),
     });
 
     logger.info(

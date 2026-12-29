@@ -5,6 +5,7 @@ import { SUBSCRIPTION_STATUS } from "../enums/user";
 import { sendNotification } from "../helpers/notificationsHelper";
 import { logger } from "../shared/logger";
 import { auditMembershipExpired } from "../app/modules/auditLog/audit.membership";
+import { notificationLink } from "../shared/notificationLink";
 
 export const expireSubscriptionsJob = async () => {
   try {
@@ -100,6 +101,7 @@ export const expireSubscriptionsJob = async () => {
           title: `Your Membership plan has been expired.`,
           body: `Your "${packageName}" Membership has expired. Please renew to continue enjoying our services.`,
           type: NotificationType.SUBSCRIPTION,
+          metadata: notificationLink.membership(),
         });
       } catch (error) {
         logger.error(

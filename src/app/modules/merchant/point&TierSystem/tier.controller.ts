@@ -14,6 +14,7 @@ import { Tier } from "./tier.model";
 const TIER_AUDIT_FIELDS = ["name", "pointsThreshold", "minTotalSpend", "accumulationRule", "redemptionRule", "reward", "isActive"];
 import { sendNotification,  } from "../../../../helpers/notificationsHelper";
 import { NotificationType } from "../../notification/notification.model";
+import { notificationLink } from "../../../../shared/notificationLink";
 
 
 
@@ -125,6 +126,7 @@ const createTier = catchAsync(async (req: Request, res: Response) => {
       title: "New Tier Available!",
       body: `Merchant ${fullUser?.businessName} has created a new tier: "${data.name}". Check it out now!`,
       type: NotificationType.MANUAL,
+      metadata: notificationLink.merchant(filterId),
       channel: { socket: true, push: true },
     });
   
@@ -219,6 +221,7 @@ const updateTier = catchAsync(async (req: Request, res: Response) => {
       title: "Tier Updated!",
       body: `Merchant ${fullUser?.businessName} has updated a tier: "${data.name}". Check it out now!`,
       type: NotificationType.MANUAL,
+      metadata: notificationLink.merchant(filterId),
       channel: { socket: true, push: true },
     });
 

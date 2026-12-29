@@ -19,6 +19,7 @@ import {
   releasePush,
   PUSH_DUPLICATE_WINDOW_SECONDS,
 } from "../../../helpers/pushDedupe";
+import { notificationLink } from "../../../shared/notificationLink";
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const exactCI = (value: string) => ({ $regex: `^${escapeRegex(value)}$`, $options: "i" });
@@ -294,7 +295,7 @@ const sendMerchantPromotion = async (
       title,
       body: message,
       type: NotificationType.PROMOTION,
-      metadata: { merchantId: merchantId.toString() },
+      metadata: notificationLink.merchant(merchantId),
       attachments: image ? [image] : [],
       source: NotificationSource.MERCHANT_PROMO,
       // Who pressed send (owner or staff). Stored only, never sent to

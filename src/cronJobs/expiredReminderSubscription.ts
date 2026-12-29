@@ -2,6 +2,7 @@ import { NotificationType } from "../app/modules/notification/notification.model
 import { Subscription } from "../app/modules/subscription/subscription.model";
 import { sendNotification } from "../helpers/notificationsHelper";
 import { logger } from "../shared/logger";
+import { notificationLink } from "../shared/notificationLink";
 
 export const expireReminderSubscriptionsJob = async () => {
   try {
@@ -68,6 +69,7 @@ export const expireReminderSubscriptionsJob = async () => {
           title: group.title,
           body: group.body,
           type: NotificationType.SUBSCRIPTION,
+          metadata: notificationLink.membership(),
         });
       } catch (error) {
         logger.error(

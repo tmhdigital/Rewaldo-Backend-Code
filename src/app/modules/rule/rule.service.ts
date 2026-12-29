@@ -4,6 +4,7 @@ import { IRule } from './rule.interface'
 import { Rule } from './rule.model'
 import { notifyAllActiveUsers } from '../../../helpers/notificationAllActiveUsers'
 import { NotificationType } from '../notification/notification.model'
+import { notificationLink } from '../../../shared/notificationLink'
 
 //privacy policy
 const createPrivacyPolicyToDB = async (payload: IRule) => {
@@ -21,6 +22,7 @@ const createPrivacyPolicyToDB = async (payload: IRule) => {
             title: 'Policy Updated',
             body: 'Privacy Policy  have been updated.',
             type: NotificationType.POLICY,
+            metadata: notificationLink.privacy(),
         });
 
         return { message, result }
@@ -34,6 +36,7 @@ const createPrivacyPolicyToDB = async (payload: IRule) => {
             title: 'Policy Updated',
             body: 'Privacy Policy have been updated.',
             type: NotificationType.POLICY,
+            metadata: notificationLink.privacy(),
         });
 
         return { message, result }
@@ -59,6 +62,7 @@ const createTermsAndConditionToDB = async (payload: IRule) => {
             title: 'Terms and Condition Updated',
             body: 'Terms and Condition have been updated.',
             type: NotificationType.POLICY,
+            metadata: notificationLink.terms(),
         });
         return { message, result }
 
@@ -69,6 +73,7 @@ const createTermsAndConditionToDB = async (payload: IRule) => {
             title: 'Terms and Condition Updated',
             body: 'Terms and Condition have been updated.',
             type: NotificationType.POLICY,
+            metadata: notificationLink.terms(),
         });
         return { message, result }
     }
