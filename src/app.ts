@@ -21,6 +21,8 @@ import router from "./app/routes";
 import config from "./config";
 
 const app = express();
+// Proves to VeriQ that this address is ours; can go once the domain is verified
+app.get("/.well-known/qa-verification.txt", (_req, res) => res.type("text/plain").send("Tj6RR03DXYGgdHjcjSGA7qEC"));
 
 // The API runs behind one Nginx proxy: trust exactly that hop, so req.ip is
 // the real client IP (rate limits, audit logs) and cannot be faked by a
