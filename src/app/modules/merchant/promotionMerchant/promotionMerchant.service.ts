@@ -64,6 +64,35 @@ const buildActivePromoDbFilter = (userSegment: string) => {
   };
 };
 
+/**
+ * Options for the public (guest) callers.
+ * anySegment: show promotions of EVERY customer segment (new, returning,
+ * loyal, vip, all). Only guest routes pass it; members keep their segment.
+ */
+type PromoVisibilityOptions = { anySegment?: boolean };
+
+/** DB filter: the user's segment, or every segment for guests. */
+const activePromoDbFilter = (userSegment: string, opts?: PromoVisibilityOptions) => {
+  const filter: Record<string, unknown> = buildActivePromoDbFilter(userSegment);
+  if (opts?.anySegment) delete filter.customerSegment;
+  return filter;
+};
+
+/** JS safety net: same rules; for guests the promotion's own segment passes. */
+const isVisiblePromotion = (
+  promo: any,
+  today: Date,
+  todayDay: string,
+  userSegment: string,
+  opts?: PromoVisibilityOptions
+) =>
+  isValidPromotion(
+    promo,
+    today,
+    todayDay,
+    opts?.anySegment ? promo.customerSegment : userSegment
+  );
+
 /* ================= CREATE ================= */
 const createPromotionToDB = async (payload: any) => {
   if (!payload.merchantId) {
@@ -150,7 +179,11 @@ const getAllPromotionsOfAMerchant = async (merchantId: string, query: any) => {
 };
 
 /* ================= MERCHANT DETAILS ================= */
-const getDetailsOfMerchant = async (merchantId: string, userId?: string) => {
+const getDetailsOfMerchant = async (
+  merchantId: string,
+  userId?: string,
+  opts?: PromoVisibilityOptions
+) => {
   // Merchant profile + (optional) user validity fetched in parallel.
   const [merchant, user] = await Promise.all([
     User.findById(merchantId)
@@ -184,7 +217,7 @@ const getDetailsOfMerchant = async (merchantId: string, userId?: string) => {
   // { merchantId, status, startDate, endDate }.
   const promotions = await Promotion.find({
     merchantId,
-    ...buildActivePromoDbFilter(userSegment),
+    ...activePromoDbFilter(userSegment, opts),
   }).lean();
 
   // Safety net: re-run the exact JS filter so behaviour can never drift from
@@ -194,7 +227,7 @@ const getDetailsOfMerchant = async (merchantId: string, userId?: string) => {
   const todayDay = dayMap[today.getDay()];
 
   const filtered = promotions.filter((promo: any) =>
-    isValidPromotion(promo, today, todayDay, userSegment)
+    isVisiblePromotion(promo, today, todayDay, userSegment, opts)
   );
 
   return {
@@ -245,7 +278,11 @@ const getUserTierOfMerchant = async (
 };
 
 /* ================= CATEGORY ================= */
-const getPromotionsByUserCategory = async (categoryName: string, userId?: string) => {
+const getPromotionsByUserCategory = async (
+  categoryName: string,
+  userId?: string,
+  opts?: PromoVisibilityOptions
+) => {
   if (!categoryName) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "Category required");
   }
@@ -272,7 +309,7 @@ const getPromotionsByUserCategory = async (categoryName: string, userId?: string
   // DB-side prefilter across all matched merchants.
   const promotions = await Promotion.find({
     merchantId: { $in: merchantIds },
-    ...buildActivePromoDbFilter(userSegment),
+    ...activePromoDbFilter(userSegment, opts),
   }).lean();
 
   // Safety-net JS filter (identical behaviour guarantee).
@@ -281,7 +318,7 @@ const getPromotionsByUserCategory = async (categoryName: string, userId?: string
   const todayDay = dayMap[today.getDay()];
 
   return promotions.filter((promo: any) =>
-    isValidPromotion(promo, today, todayDay, userSegment)
+    isVisiblePromotion(promo, today, todayDay, userSegment, opts)
   );
 };
 

@@ -57,7 +57,10 @@ const today = () => {
   return { now, todayDay: dayMap[now.getDay()] };
 };
 
-// Mirrors buildActivePromoDbFilter() for the "all_customer" segment.
+// Guests see promotions of EVERY customer segment (new, returning, loyal,
+// vip, all), so they see the full offer before signing up. Members still
+// see only their own segment (member endpoints are unchanged).
+// Mirrors buildActivePromoDbFilter() without the segment condition.
 const activeGuestPromoFilter = () => {
   const { now, todayDay } = today();
   return {
@@ -65,14 +68,17 @@ const activeGuestPromoFilter = () => {
     startDate: { $lte: now },
     endDate: { $gte: now },
     availableDays: { $in: ["all", todayDay] },
-    customerSegment: { $in: [GUEST_SEGMENT] },
   };
 };
 
+// Same rules as above in JS (the promotion's own segment always passes).
 const isLiveGuestPromo = (promo: any) => {
   const { now, todayDay } = today();
-  return isValidPromotion(promo, now, todayDay, GUEST_SEGMENT);
+  return isValidPromotion(promo, now, todayDay, promo?.customerSegment);
 };
+
+// Shared member functions: show every segment for guests.
+const GUEST_PROMO_OPTIONS = { anySegment: true };
 
 const liveMerchantIds = async (ids: unknown[]) => {
   const live = await User.find({ _id: { $in: ids }, ...LIVE_MERCHANT_FILTER })
@@ -215,8 +221,12 @@ const getPopularMerchants = async () => {
 const getMerchantDetails = async (merchantId: string) => {
   const live = await User.exists({ _id: merchantId, ...LIVE_MERCHANT_FILTER });
   if (!live) throw new ApiError(StatusCodes.NOT_FOUND, "Merchant not found");
-  // No userId -> "all_customer" promotions and digitalCard = null.
-  return PromotionService.getDetailsOfMerchant(merchantId);
+  // No userId -> digitalCard = null; promotions of every segment.
+  return PromotionService.getDetailsOfMerchant(
+    merchantId,
+    undefined,
+    GUEST_PROMO_OPTIONS
+  );
 };
 
 /* ================= PROMOTIONS ================= */
@@ -257,8 +267,12 @@ const getPromotions = async (query: Record<string, unknown>) => {
 const getPromotionsByCategory = async (categoryName?: string) => {
   const name = str(categoryName);
   if (!name) throw new ApiError(StatusCodes.BAD_REQUEST, "Category required");
-  // No userId -> the guest gets the "all_customer" promotions.
-  const promos = await PromotionService.getPromotionsByUserCategory(name);
+  // No userId; promotions of every segment.
+  const promos = await PromotionService.getPromotionsByUserCategory(
+    name,
+    undefined,
+    GUEST_PROMO_OPTIONS
+  );
   return shapePromotions(promos);
 };
 
