@@ -1,4 +1,6 @@
 import mongoose, { Types } from "mongoose";
+import { StatusCodes } from "http-status-codes";
+import ApiError from "../../../../errors/ApiErrors";
 
 import { DigitalCard, DigitalCardPromotion } from "./digitalCard.model";
 import { generateCardCode } from "./generateCardCode";
@@ -48,8 +50,10 @@ const addPromotionToDigitalCard = async (
       promoSegment !== userSegment
     ) {
 
-      throw new Error(
-        "This promotion is not applicable for your customer segment"
+      // 400 (not 500): an expected rule, with a clear message for the app.
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        "This promotion is only for selected customers of this merchant."
       );
     }
 

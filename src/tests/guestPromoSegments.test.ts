@@ -1,6 +1,7 @@
 /**
- * Guests see promotions of EVERY customer segment; logged-in customers keep
- * seeing only "all_customer" + their own segment.
+ * Guests see what a NEW customer sees ("all_customer" + "new_customer"),
+ * because after sign-up they are a new customer and can save exactly those
+ * (G1). Logged-in customers keep seeing "all_customer" + their own segment.
  *
  * Models are replaced by a tiny in-memory store that applies the same Mongo
  * filter operators the services use ($in, $lte, $gte, equality), so both the
@@ -19,6 +20,8 @@ const activePromo = (id: string, customerSegment: string, extra: Record<string, 
   startDate: new Date(Date.now() - DAY),
   endDate: new Date(Date.now() + DAY),
   availableDays: ["all"],
+  discountPercentage: 12.5,
+  grossValue: 5000,
   ...extra,
 });
 
@@ -32,7 +35,8 @@ const PROMOS = [
   activePromo("p-vip-expired", "vip_customer", { endDate: new Date(Date.now() - DAY) }),
   activePromo("p-loyal-off", "loyal_customer", { status: "inactive" }),
 ];
-const ALL_SEGMENTS = ["p-all", "p-new", "p-returning", "p-loyal", "p-vip"];
+// What a guest (= new customer) can see and save after sign-up
+const GUEST_VISIBLE = ["p-all", "p-new"];
 
 const valueOf = (v: any) => (v && typeof v === "object" && "toString" in v && !(v instanceof Date) ? v.toString() : v);
 const matchField = (docValue: any, cond: any): boolean => {
@@ -55,6 +59,7 @@ const chain = (result: () => any) => {
   const c: any = {
     sort: () => c,
     limit: () => c,
+    skip: () => c,
     select: () => c,
     collation: () => c,
     lean: async () => result(),
@@ -65,6 +70,14 @@ const chain = (result: () => any) => {
 jest.mock("../app/modules/merchant/promotionMerchant/promotionMerchant.model", () => ({
   Promotion: {
     find: (filter: Record<string, any>) => chain(() => PROMOS.filter((p) => matches(filter, p))),
+    countDocuments: async (filter: Record<string, any>) => PROMOS.filter((p) => matches(filter, p)).length,
+    // Home list: first $match + $limit (the live-merchant $lookup is the
+    // DB's job; every merchant here is live)
+    aggregate: async (pipeline: any[]) => {
+      const match = pipeline.find((st) => st.$match)?.$match ?? {};
+      const limit = pipeline.find((st) => st.$limit)?.$limit ?? PROMOS.length;
+      return PROMOS.filter((p) => matches(match, p)).slice(0, limit);
+    },
     findById: (id: string) => chain(() => PROMOS.find((p) => p._id.toString() === id) ?? null),
   },
 }));
@@ -105,26 +118,53 @@ import { PromotionService } from "../app/modules/merchant/promotionMerchant/prom
 
 const ids = (list: any[]) => list.map((p) => p._id.toString()).sort();
 
-describe("Guest: promotions of every segment", () => {
+describe("Guest: sees only what a new customer can save (G1)", () => {
   it("Home special promotions", async () => {
     const list = await GuestService.getPromotions({ limit: 50 });
-    expect(ids(list)).toEqual([...ALL_SEGMENTS].sort());
+    expect(ids(list)).toEqual(GUEST_VISIBLE);
   });
 
-  it("Category screen", async () => {
-    const list = await GuestService.getPromotionsByCategory("Food");
-    expect(ids(list)).toEqual([...ALL_SEGMENTS].sort());
+  it("Category screen (paged)", async () => {
+    const res: any = await GuestService.getPromotionsByCategory({ categoryName: "Food" });
+    expect(ids(res.data)).toEqual(GUEST_VISIBLE);
+    expect(res.pagination).toEqual({ page: 1, limit: 20, total: 2, totalPage: 1 });
+  });
+
+  it("Category screen: limit is capped at 50", async () => {
+    const res: any = await GuestService.getPromotionsByCategory({
+      categoryName: "Food",
+      limit: "5000",
+    });
+    expect(res.pagination.limit).toBe(50);
+  });
+
+  it("Category screen: category is required", async () => {
+    await expect(GuestService.getPromotionsByCategory({})).rejects.toMatchObject({ statusCode: 400 });
   });
 
   it("Merchant page", async () => {
     const data: any = await GuestService.getMerchantDetails(MERCHANT_ID);
-    expect(ids(data.promotions)).toEqual([...ALL_SEGMENTS].sort());
+    expect(ids(data.promotions)).toEqual(GUEST_VISIBLE);
     expect(data.digitalCard).toBeNull();
   });
 
-  it("Promotion details: a VIP promotion opens", async () => {
-    const promo: any = await GuestService.getPromotionById("p-vip");
-    expect(promo._id.toString()).toBe("p-vip");
+  it("Returning / loyal / VIP promotions do not open for a guest", async () => {
+    for (const id of ["p-returning", "p-loyal", "p-vip"]) {
+      await expect(GuestService.getPromotionById(id)).rejects.toMatchObject({ statusCode: 404 });
+    }
+    const promo: any = await GuestService.getPromotionById("p-new");
+    expect(promo._id.toString()).toBe("p-new");
+  });
+
+  it("grossValue is never sent to a guest (G7)", async () => {
+    const home = await GuestService.getPromotions({ limit: 50 });
+    const cat: any = await GuestService.getPromotionsByCategory({ categoryName: "Food" });
+    const details: any = await GuestService.getMerchantDetails(MERCHANT_ID);
+    const one: any = await GuestService.getPromotionById("p-all");
+    for (const p of [...home, ...cat.data, ...details.promotions, one]) {
+      expect(p).not.toHaveProperty("grossValue");
+      expect(p).toHaveProperty("discountPercentage");
+    }
   });
 
   it("expired or inactive promotions stay hidden", async () => {

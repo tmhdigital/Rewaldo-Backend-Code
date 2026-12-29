@@ -65,33 +65,23 @@ const buildActivePromoDbFilter = (userSegment: string) => {
 };
 
 /**
- * Options for the public (guest) callers.
- * anySegment: show promotions of EVERY customer segment (new, returning,
- * loyal, vip, all). Only guest routes pass it; members keep their segment.
+ * Guest (no account) = a NEW customer: after sign-up every customer starts
+ * as "new_customer" for every merchant (digitalCard.service). So a guest sees
+ * "all_customer" + "new_customer" promotions: exactly what they can save to
+ * the wallet after signing up. Returning / loyal / VIP stay hidden.
  */
-type PromoVisibilityOptions = { anySegment?: boolean };
+export const GUEST_PROMO_SEGMENT = "new_customer";
 
-/** DB filter: the user's segment, or every segment for guests. */
-const activePromoDbFilter = (userSegment: string, opts?: PromoVisibilityOptions) => {
-  const filter: Record<string, unknown> = buildActivePromoDbFilter(userSegment);
-  if (opts?.anySegment) delete filter.customerSegment;
-  return filter;
-};
+/**
+ * Options for the public (guest) callers.
+ * guest: no userId; use [GUEST_PROMO_SEGMENT] instead of "all_customer".
+ * Members (userId given) always use their own segment.
+ */
+type PromoVisibilityOptions = { guest?: boolean };
 
-/** JS safety net: same rules; for guests the promotion's own segment passes. */
-const isVisiblePromotion = (
-  promo: any,
-  today: Date,
-  todayDay: string,
-  userSegment: string,
-  opts?: PromoVisibilityOptions
-) =>
-  isValidPromotion(
-    promo,
-    today,
-    todayDay,
-    opts?.anySegment ? promo.customerSegment : userSegment
-  );
+/** Segment to use when there is no logged-in user. */
+const segmentWithoutUser = (opts?: PromoVisibilityOptions) =>
+  opts?.guest ? GUEST_PROMO_SEGMENT : "all_customer";
 
 /* ================= CREATE ================= */
 const createPromotionToDB = async (payload: any) => {
@@ -190,7 +180,7 @@ const getDetailsOfMerchant = async (
       // photo = cover photo (uploaded as `coverPhoto` from the dashboard)
       // address/displayAddress/city/country: details screen par poora pata + mulk
       .select(
-        "fullName businessName location profile photo website address displayAddress city country"
+        "fullName businessName location profile photo website address displayAddress city country about"
       )
       .lean(),
     userId ? User.findById(userId).select("status").lean() : Promise.resolve(null),
@@ -200,7 +190,7 @@ const getDetailsOfMerchant = async (
     throw new ApiError(StatusCodes.NOT_FOUND, "Merchant not found");
   }
 
-  let userSegment = "all_customer";
+  let userSegment = segmentWithoutUser(opts);
   let digitalCard = null;
 
   if (userId && (user as any)?.status === "active") {
@@ -217,7 +207,7 @@ const getDetailsOfMerchant = async (
   // { merchantId, status, startDate, endDate }.
   const promotions = await Promotion.find({
     merchantId,
-    ...activePromoDbFilter(userSegment, opts),
+    ...buildActivePromoDbFilter(userSegment),
   }).lean();
 
   // Safety net: re-run the exact JS filter so behaviour can never drift from
@@ -227,7 +217,7 @@ const getDetailsOfMerchant = async (
   const todayDay = dayMap[today.getDay()];
 
   const filtered = promotions.filter((promo: any) =>
-    isVisiblePromotion(promo, today, todayDay, userSegment, opts)
+    isValidPromotion(promo, today, todayDay, userSegment)
   );
 
   return {
@@ -301,7 +291,7 @@ const getPromotionsByUserCategory = async (
 
   const merchantIds = merchants.map((m) => m._id);
 
-  let userSegment = "all_customer";
+  let userSegment = segmentWithoutUser(opts);
   if (userId) {
     userSegment = await getUserSegment(userId);
   }
@@ -309,7 +299,7 @@ const getPromotionsByUserCategory = async (
   // DB-side prefilter across all matched merchants.
   const promotions = await Promotion.find({
     merchantId: { $in: merchantIds },
-    ...activePromoDbFilter(userSegment, opts),
+    ...buildActivePromoDbFilter(userSegment),
   }).lean();
 
   // Safety-net JS filter (identical behaviour guarantee).
@@ -318,7 +308,7 @@ const getPromotionsByUserCategory = async (
   const todayDay = dayMap[today.getDay()];
 
   return promotions.filter((promo: any) =>
-    isVisiblePromotion(promo, today, todayDay, userSegment, opts)
+    isValidPromotion(promo, today, todayDay, userSegment)
   );
 };
 
