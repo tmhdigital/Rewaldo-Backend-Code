@@ -46,14 +46,13 @@ const getPromotions = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getPromotionsByCategory = catchAsync(async (req: Request, res: Response) => {
-  const data = await GuestService.getPromotionsByCategory(
-    req.query.categoryName as string | undefined
-  );
-  sendResponse(res, {
-    statusCode: StatusCodes.OK,
+  // ?categoryName=&page=&limit= (20 per page by default, 50 max)
+  const result = await GuestService.getPromotionsByCategory(req.query);
+  res.status(StatusCodes.OK).json({
     success: true,
     message: "Promotions fetched successfully",
-    data,
+    pagination: result.pagination,
+    data: result.data,
   });
 });
 

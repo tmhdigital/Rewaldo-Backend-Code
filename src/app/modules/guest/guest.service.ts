@@ -7,19 +7,24 @@ import ApiError from "../../../errors/ApiErrors";
 import { APPROVE_STATUS, USER_ROLES, USER_STATUS } from "../../../enums/user";
 import { User } from "../user/user.model";
 import { Promotion } from "../merchant/promotionMerchant/promotionMerchant.model";
-import { PromotionService } from "../merchant/promotionMerchant/promotionMerchant.service";
+import {
+  GUEST_PROMO_SEGMENT,
+  PromotionService,
+} from "../merchant/promotionMerchant/promotionMerchant.service";
 import { Rating } from "../customer/rating/rating.model";
 import { cacheGet, cacheSet } from "../../../utils/cache.util";
 import { isValidPromotion } from "../../../shared/promotion/promotionFilter.util";
 
-const GUEST_SEGMENT = "all_customer";
 const DEFAULT_RADIUS_KM = 25;
 const MAX_RADIUS_KM = 100;
 const MAX_LIMIT = 50;
+// Category screen: one page at a time (was the whole category at once).
+const CATEGORY_DEFAULT_LIMIT = 20;
 // Deep pages make MongoDB skip many documents; nobody scrolls 100 pages.
 const MAX_PAGE = 100;
 // Popular merchants scan every promotion: cached for everyone.
-const POPULAR_CACHE_KEY = "guest:popular-merchants";
+// v2: counts only live promotions (old cached lists are ignored)
+const POPULAR_CACHE_KEY = "guest:popular-merchants:v2";
 const POPULAR_CACHE_TTL = 5 * 60; // seconds
 
 // Same rule customers see today: live merchants only.
@@ -37,8 +42,12 @@ const MERCHANT_PUBLIC_FIELDS =
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const str = (v: unknown, max = 100) =>
-  typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, max) : undefined;
+// Null character (%00) removed: MongoDB $regex rejects it (was a 500).
+const str = (v: unknown, max = 100) => {
+  if (typeof v !== "string") return undefined;
+  const clean = v.replace(/\0/g, "").trim();
+  return clean !== "" ? clean.slice(0, max) : undefined;
+};
 
 const toInt = (v: unknown, fallback: number, min: number, max: number) => {
   const n = Number(v);
@@ -57,10 +66,10 @@ const today = () => {
   return { now, todayDay: dayMap[now.getDay()] };
 };
 
-// Guests see promotions of EVERY customer segment (new, returning, loyal,
-// vip, all), so they see the full offer before signing up. Members still
-// see only their own segment (member endpoints are unchanged).
-// Mirrors buildActivePromoDbFilter() without the segment condition.
+// Guests see what a NEW customer sees ("all_customer" + "new_customer"):
+// after sign-up they are a new customer, so every promotion shown can be
+// saved to the wallet. Returning / loyal / VIP promotions stay hidden.
+// Mirrors buildActivePromoDbFilter(GUEST_PROMO_SEGMENT).
 const activeGuestPromoFilter = () => {
   const { now, todayDay } = today();
   return {
@@ -68,17 +77,62 @@ const activeGuestPromoFilter = () => {
     startDate: { $lte: now },
     endDate: { $gte: now },
     availableDays: { $in: ["all", todayDay] },
+    customerSegment: { $in: ["all_customer", GUEST_PROMO_SEGMENT] },
   };
 };
 
-// Same rules as above in JS (the promotion's own segment always passes).
+// Same rules as above in JS.
 const isLiveGuestPromo = (promo: any) => {
   const { now, todayDay } = today();
-  return isValidPromotion(promo, now, todayDay, promo?.customerSegment);
+  return isValidPromotion(promo, now, todayDay, GUEST_PROMO_SEGMENT);
 };
 
-// Shared member functions: show every segment for guests.
-const GUEST_PROMO_OPTIONS = { anySegment: true };
+// Shared member functions: guest = new customer.
+const GUEST_PROMO_OPTIONS = { guest: true };
+
+// Only fields the app shows. Not sent: grossValue (merchant's business
+// number), expiryDate, __v.
+const PROMO_PUBLIC_FIELDS = [
+  "_id",
+  "cardId",
+  "name",
+  "customerSegment",
+  "discountPercentage",
+  "promotionType",
+  "startDate",
+  "endDate",
+  "availableDays",
+  "image",
+  "status",
+  "merchantId",
+  "createdAt",
+  "updatedAt",
+] as const;
+
+const publicPromo = (p: any) => {
+  const out: Record<string, unknown> = {};
+  for (const f of PROMO_PUBLIC_FIELDS) if (p?.[f] !== undefined) out[f] = p[f];
+  return out;
+};
+
+// Only promotions of live merchants (lookup per promotion, so it can run
+// before $limit: band merchants' promotions never take the visible slots).
+const LIVE_MERCHANT_LOOKUP = [
+  {
+    $lookup: {
+      from: "users",
+      let: { mid: "$merchantId" },
+      as: "liveMerchant",
+      // let/pipeline form works on MongoDB 3.6+
+      pipeline: [
+        { $match: { $expr: { $eq: ["$_id", "$$mid"] }, ...LIVE_MERCHANT_FILTER } },
+        { $project: { _id: 1 } },
+      ],
+    },
+  },
+  { $match: { "liveMerchant.0": { $exists: true } } },
+  { $project: { liveMerchant: 0 } },
+];
 
 const liveMerchantIds = async (ids: unknown[]) => {
   const live = await User.find({ _id: { $in: ids }, ...LIVE_MERCHANT_FILTER })
@@ -186,9 +240,12 @@ const getPopularMerchants = async () => {
   const cached = await cacheGet<unknown[]>(POPULAR_CACHE_KEY);
   if (cached) return cached;
   const result = await Promotion.aggregate([
+    // Count only promotions a guest can see right now (not expired / off).
+    { $match: activeGuestPromoFilter() },
     { $group: { _id: "$merchantId", totalPromotions: { $sum: 1 } } },
-    { $sort: { totalPromotions: -1 } },
-    { $limit: 50 },
+    { $sort: { totalPromotions: -1, _id: 1 } },
+    // No $limit before the live check: suspended / pending merchants with
+    // many promotions must not push live merchants out of the top 20.
     {
       $lookup: {
         from: "users",
@@ -221,12 +278,13 @@ const getPopularMerchants = async () => {
 const getMerchantDetails = async (merchantId: string) => {
   const live = await User.exists({ _id: merchantId, ...LIVE_MERCHANT_FILTER });
   if (!live) throw new ApiError(StatusCodes.NOT_FOUND, "Merchant not found");
-  // No userId -> digitalCard = null; promotions of every segment.
-  return PromotionService.getDetailsOfMerchant(
+  // No userId -> digitalCard = null; promotions a new customer can save.
+  const details = await PromotionService.getDetailsOfMerchant(
     merchantId,
     undefined,
     GUEST_PROMO_OPTIONS
   );
+  return { ...details, promotions: details.promotions.map(publicPromo) };
 };
 
 /* ================= PROMOTIONS ================= */
@@ -244,36 +302,61 @@ const shapePromotions = async (promos: any[]) => {
   return live.map((p) => {
     const r = ratings.get(p._id.toString());
     return {
-      ...p,
+      ...publicPromo(p),
       merchantWebsite: websites.get(p.merchantId.toString()) ?? null,
       source: "merchant",
-      userSegment: GUEST_SEGMENT,
+      userSegment: GUEST_PROMO_SEGMENT,
       averageRating: r?.avg ?? 0,
       totalRatings: r?.count ?? 0,
     };
   });
 };
 
-// Home "Special Promotions" for guests.
+// Home "Special Promotions" for guests. Live merchants are checked BEFORE
+// the limit, so promotions of pending / suspended merchants cannot hide the
+// good ones.
 const getPromotions = async (query: Record<string, unknown>) => {
   const limit = toInt(query.limit, 10, 1, MAX_LIMIT);
-  const promos = await Promotion.find(activeGuestPromoFilter())
-    .sort({ createdAt: -1 })
-    .limit(limit * 3) // some may belong to merchants that are not live
-    .lean();
+  const promos = await Promotion.aggregate([
+    { $match: activeGuestPromoFilter() },
+    { $sort: { createdAt: -1, _id: -1 } },
+    ...LIVE_MERCHANT_LOOKUP,
+    { $limit: limit },
+  ]);
   return (await shapePromotions(promos)).slice(0, limit);
 };
 
-const getPromotionsByCategory = async (categoryName?: string) => {
-  const name = str(categoryName);
+// Category screen, one page at a time (newest first).
+const getPromotionsByCategory = async (query: Record<string, unknown>) => {
+  const name = str(query.categoryName);
   if (!name) throw new ApiError(StatusCodes.BAD_REQUEST, "Category required");
-  // No userId; promotions of every segment.
-  const promos = await PromotionService.getPromotionsByUserCategory(
-    name,
-    undefined,
-    GUEST_PROMO_OPTIONS
-  );
-  return shapePromotions(promos);
+  const page = toInt(query.page, 1, 1, MAX_PAGE);
+  const limit = toInt(query.limit, CATEGORY_DEFAULT_LIMIT, 1, MAX_LIMIT);
+
+  // Same merchant match as the member category screen (exact service name,
+  // any case), live merchants only.
+  const merchants = await User.find({ service: name, ...LIVE_MERCHANT_FILTER })
+    .collation({ locale: "en", strength: 2 })
+    .select("_id")
+    .lean();
+  const filter = {
+    merchantId: { $in: merchants.map((m: any) => m._id) },
+    ...activeGuestPromoFilter(),
+  };
+
+  const [promos, total] = await Promise.all([
+    Promotion.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Promotion.countDocuments(filter),
+  ]);
+
+  return {
+    data: await shapePromotions(promos),
+    pagination: { page, limit, total, totalPage: Math.ceil(total / limit) },
+  };
 };
 
 const getPromotionById = async (id: string) => {
