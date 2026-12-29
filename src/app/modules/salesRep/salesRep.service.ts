@@ -17,6 +17,7 @@ import { grantReferralBonusOnSubscription } from "../referral/referral.helper";
 import PointTransaction from "../pointTransaction/pointTransaction.model";
 import { emitToUser } from "../../../helpers/socketEmitter";
 import { resolveNewSubscriptionPeriod } from "../../../helpers/subscriptionPeriod";
+import { notificationLink } from "../../../shared/notificationLink";
 
 // const createSalesRepData = async (user: JwtPayload, packageId: string) => {
 
@@ -293,12 +294,14 @@ const validateToken = async (userId: string, token: string) => {
       title: "Referral points",
       body: `You have earned 10 points for referring ${referredUserName}`,
       type: NotificationType.REFERRAL,
+      metadata: notificationLink.referral(),
     });
     await sendNotification({
       userIds: [userId.toString()],
       title: "Referral points",
       body: `You have earned 10 points for being referred by ${referrerUserName}`,
       type: NotificationType.REFERRAL,
+      metadata: notificationLink.referral(),
     });
 
     referralResult.completed = true;

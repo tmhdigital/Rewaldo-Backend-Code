@@ -22,6 +22,7 @@ const createUpdateDisclaimer = async (
       title: notificationConfig.title,
       body: notificationConfig.body,
       type: NotificationType.POLICY,
+      metadata: { screen: notificationConfig.screen },
       audience: notificationConfig.audience,
     });
   }
