@@ -22,6 +22,7 @@ import { StatusCodes } from "http-status-codes";
 import { emitToUser } from "../../../../helpers/socketEmitter";
 import { pushToUsers } from "../../../../helpers/pushHelper";
 import { logger } from "../../../../shared/logger";
+import { notifyPurchaseCompleted } from "./purchaseNotification";
 
 const checkout = async (
   merchantId: string,
@@ -35,6 +36,8 @@ const checkout = async (
 
   const session = await mongoose.startSession();
   let sell: any;
+  // Lifetime points before / after a sale completed right here
+  let lifetimePoints: { before: number; after: number } | null = null;
 
   try {
     session.startTransaction();
@@ -194,7 +197,12 @@ const checkout = async (
         digitalCard.availablePoints - pointRedeemed + pointsEarned;
 
       const hadLockedPoints = (digitalCard.lockedLifetimePoints || 0) > 0;
+      const lifetimeBefore = digitalCard.lifeTimeEarnPoints || 0;
       applyCompletedPurchase(digitalCard, pointsEarned);
+      lifetimePoints = {
+        before: lifetimeBefore,
+        after: digitalCard.lifeTimeEarnPoints || 0,
+      };
       if (hadLockedPoints && userTier) digitalCard.tier = userTier.name;
 
       for (const promoId of promotionIds) {
@@ -247,6 +255,11 @@ const checkout = async (
     // the request. The app shows the dialog when it is opened (it fetches
     // the pending checkout), so the push only needs to bring them in.
     notifyRedemptionRequestByPush(sell.userId, sell._id, pointRedeemed);
+  }
+
+  // Sale completed without an approval step: tell the customer
+  if (sell?.status === "completed" && lifetimePoints) {
+    void notifyPurchaseCompleted(sell, lifetimePoints);
   }
 
   return sell;
@@ -673,6 +686,7 @@ const earned = Number(
   // Unlocks points held back by an inactivity downgrade, adds the points
   // earned and records the purchase time (never goes below 0).
   const hadLockedPoints = (digitalCard.lockedLifetimePoints || 0) > 0;
+  const lifetimeBefore = digitalCard.lifeTimeEarnPoints || 0;
   applyCompletedPurchase(digitalCard, earned);
   if (hadLockedPoints) {
     const restoredTier = await TierService.getBestTierForPoints(
@@ -687,6 +701,10 @@ const earned = Number(
   sell.status = "completed";
   await sell.save();
   emitSellStatus(sell);
+  void notifyPurchaseCompleted(sell, {
+    before: lifetimeBefore,
+    after: digitalCard.lifeTimeEarnPoints || 0,
+  });
 
   return {
     sellId: sell._id,

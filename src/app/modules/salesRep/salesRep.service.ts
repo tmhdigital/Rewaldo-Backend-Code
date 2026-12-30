@@ -252,7 +252,8 @@ const validateToken = async (userId: string, token: string) => {
     userIds: [userId],
     title: "Welcome to the app",
     body: "You have successfully subscribed to our app. We are excited to have you on board!",
-    type: NotificationType.WELCOME
+    type: NotificationType.WELCOME,
+    metadata: notificationLink.membership(),
   })
 
   const referralResult = await Referral.findOne({
@@ -369,6 +370,7 @@ const activateAccount = async (id: string) => {
     title: "Welcome to the app",
     body: "You have successfully subscribed to our app. We are excited to have you on board!",
     type: NotificationType.WELCOME,
+    metadata: notificationLink.membership(),
   });
 
 

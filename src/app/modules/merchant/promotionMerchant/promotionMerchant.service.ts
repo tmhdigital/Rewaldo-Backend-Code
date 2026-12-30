@@ -134,6 +134,20 @@ const getSinglePromotionFromDB = async (id: string) => {
   return Promotion.findById(id);
 };
 
+/** True when this customer already has the promotion in their wallet. */
+const isPromotionInWallet = async (userId: string, promotionId: string) => {
+  const added = await DigitalCardPromotion.find({ promotionId })
+    .select("digitalCardId")
+    .lean();
+  if (!added.length) return false;
+  return Boolean(
+    await DigitalCard.exists({
+      userId,
+      _id: { $in: added.map((a: any) => a.digitalCardId) },
+    })
+  );
+};
+
 /* ================= DELETE ================= */
 const deletePromotionFromDB = async (id: string) => {
   return Promotion.findByIdAndDelete(id);
@@ -472,6 +486,7 @@ export const PromotionService = {
   updatePromotionToDB,
   getAllPromotionsFromDB,
   getSinglePromotionFromDB,
+  isPromotionInWallet,
   deletePromotionFromDB,
   togglePromotionInDB,
   getDetailsOfMerchant,

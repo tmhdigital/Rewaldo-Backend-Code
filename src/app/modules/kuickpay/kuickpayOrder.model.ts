@@ -17,6 +17,8 @@ export type IKuickpayOrder = {
   signatureVariant?: string;
   activatedVia?: "return" | "ipn" | "app-confirm";
   subscription?: Types.ObjectId;
+  /** Set once, when the "payment successful" notification is sent. */
+  customerNotifiedAt?: Date;
 };
 
 const kuickpayOrderSchema = new Schema<IKuickpayOrder>(
@@ -41,6 +43,7 @@ const kuickpayOrderSchema = new Schema<IKuickpayOrder>(
     signatureVariant: { type: String },
     activatedVia: { type: String, enum: ["return", "ipn", "app-confirm"] },
     subscription: { type: Schema.Types.ObjectId, ref: "Subscription" },
+    customerNotifiedAt: { type: Date },
   },
   { timestamps: true }
 );

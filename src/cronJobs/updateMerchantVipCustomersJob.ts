@@ -5,6 +5,10 @@ import { Sell } from "../app/modules/merchant/merchantSellManagement/merchantSel
 import { Tier } from "../app/modules/merchant/point&TierSystem/tier.model";
 import { logger } from "../shared/logger";
 import { auditLog } from "../app/modules/auditLog/audit.helper";
+import {
+  notifyTierDowngrades,
+  TierDowngrade,
+} from "../app/modules/merchant/point&TierSystem/tierNotification";
 
 /**
  * Daily job: drop one tier for cards with no completed purchase in the last
@@ -22,6 +26,7 @@ export const downgradeInactiveTiers = async () => {
   const now = new Date();
   const cutoff = subMonths(now, TIER_INACTIVITY_MONTHS);
   const tiersByMerchant = new Map<string, any[]>();
+  const drops: TierDowngrade[] = [];
   let downgraded = 0;
 
   const getMerchantTiers = async (merchantId: string) => {
@@ -116,6 +121,12 @@ export const downgradeInactiveTiers = async () => {
 
       if (result.modifiedCount) {
         downgraded++;
+        drops.push({
+          userId: card.userId.toString(),
+          merchantId: card.merchantId.toString(),
+          fromTier: tiers[currentIndex].name,
+          toTier: lowerTier.name,
+        });
         // Customer khud user column mein dikhe; kaam system (cron) ne kiya
         auditLog(null, {
           action: "TIER_DOWNGRADED",
@@ -135,6 +146,8 @@ export const downgradeInactiveTiers = async () => {
       logger.error(`[TierDowngrade] Failed for card ${card._id}`, err);
     }
   }
+
+  await notifyTierDowngrades(drops);
 
   logger.info(`[TierDowngrade] ${downgraded} card(s) dropped one tier for inactivity`);
 };

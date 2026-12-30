@@ -419,18 +419,31 @@ const updateMerchantApproveStatus = async (
       body: `Welcome ${merchant.fullName}, Your account has been approved successfully`,
       type: NotificationType.WELCOME,
     });
+  } else if (approveStatus === APPROVE_STATUS.REJECTED) {
+    await sendNotification({
+      userIds: [merchant._id],
+      title: "Your account was not approved",
+      body: "Your merchant account request was not approved. Please contact support for more details.",
+      type: NotificationType.SYSTEM,
+    });
   }
 
-  const superAdmins = await User.find({
-    role: USER_ROLES.SUPER_ADMIN,
-  }).select("_id fcmToken");
+  // Super admins hear about a decision (approved / rejected), with its real result
+  if (
+    approveStatus === APPROVE_STATUS.APPROVED ||
+    approveStatus === APPROVE_STATUS.REJECTED
+  ) {
+    const superAdmins = await User.find({
+      role: USER_ROLES.SUPER_ADMIN,
+    }).select("_id fcmToken");
 
-  await sendNotification({
-    userIds: superAdmins.map((admin) => admin._id),
-    title: `Merchant ${merchant.fullName} (${merchant.email}) has been approved.`,
-    body: `Merchant ${merchant.fullName} (${merchant.email}) has been approved by Admin.`,
-    type: NotificationType.MANUAL,
-  });
+    await sendNotification({
+      userIds: superAdmins.map((admin) => admin._id),
+      title: `Merchant ${merchant.fullName} (${merchant.email}) has been ${approveStatus}.`,
+      body: `Merchant ${merchant.fullName} (${merchant.email}) has been ${approveStatus} by Admin.`,
+      type: NotificationType.MANUAL,
+    });
+  }
 
   return result;
 };

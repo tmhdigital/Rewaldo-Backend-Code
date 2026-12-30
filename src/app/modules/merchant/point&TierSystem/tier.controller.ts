@@ -115,7 +115,7 @@ const createTier = catchAsync(async (req: Request, res: Response) => {
 
 
   // -----------------------------
-  // 4️⃣ Send Notifications to Merchant's Customers (Sell model)
+  // 4️⃣ Send Notifications to everyone with this merchant's card
   // -----------------------------
   const { fullUser, customerSocketIds } =
     await TierService.getMerchantAndCustomersForNotification(filterId);
@@ -126,7 +126,7 @@ const createTier = catchAsync(async (req: Request, res: Response) => {
       title: "New Tier Available!",
       body: `Merchant ${fullUser?.businessName} has created a new tier: "${data.name}". Check it out now!`,
       type: NotificationType.MANUAL,
-      metadata: notificationLink.merchant(filterId),
+      metadata: notificationLink.pointsTier(filterId),
       channel: { socket: true, push: true },
     });
   
@@ -221,7 +221,7 @@ const updateTier = catchAsync(async (req: Request, res: Response) => {
       title: "Tier Updated!",
       body: `Merchant ${fullUser?.businessName} has updated a tier: "${data.name}". Check it out now!`,
       type: NotificationType.MANUAL,
-      metadata: notificationLink.merchant(filterId),
+      metadata: notificationLink.pointsTier(filterId),
       channel: { socket: true, push: true },
     });
 
