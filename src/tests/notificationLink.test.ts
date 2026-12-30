@@ -25,6 +25,31 @@ describe("notificationLink", () => {
     });
   });
 
+  it("points & tiers, promotion and points history links carry their ids as strings", () => {
+    const merchantId = new Types.ObjectId();
+    const promotionId = new Types.ObjectId();
+    const digitalCardId = new Types.ObjectId();
+    expect(notificationLink.pointsTier(merchantId)).toEqual({
+      screen: "points_tier",
+      merchantId: merchantId.toString(),
+    });
+    expect(notificationLink.promotion(merchantId, promotionId)).toEqual({
+      screen: "promotion",
+      merchantId: merchantId.toString(),
+      promotionId: promotionId.toString(),
+    });
+    expect(
+      notificationLink.pointsHistory({ merchantId, digitalCardId, cardCode: "DG-1" })
+    ).toEqual({
+      screen: "points_history",
+      merchantId: merchantId.toString(),
+      digitalCardId: digitalCardId.toString(),
+      cardCode: "DG-1",
+      merchantName: "",
+      image: "",
+    });
+  });
+
   it("other links carry only the screen", () => {
     expect(notificationLink.membership()).toEqual({ screen: "membership" });
     expect(notificationLink.referral()).toEqual({ screen: "referral" });

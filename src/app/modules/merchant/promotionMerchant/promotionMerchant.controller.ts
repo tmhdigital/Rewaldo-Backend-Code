@@ -11,7 +11,9 @@ import { sendNotification } from "../../../../helpers/notificationsHelper";
 import { NotificationType } from "../../notification/notification.model";
 import { getSingleFileUrl } from "../../../../shared/getFilePath";
 import { auditLog, auditSnapshot } from "../../auditLog/audit.helper";
+import { USER_ROLES } from "../../../../enums/user";
 import { Promotion } from "./promotionMerchant.model";
+import { notifyCardHoldersOfPromotion } from "./promotionNotification";
 
 const PROMOTION_AUDIT_FIELDS = [
   "name",
@@ -129,7 +131,8 @@ const createPromotion = catchAsync(async (req: Request, res: Response) => {
       type: NotificationType.PROMOTION,
     });
 
-  
+    // Not awaited: the merchant's save must not wait for (or fail with) it
+    void notifyCardHoldersOfPromotion(data as any);
   }
 
   sendResponse(res, {
@@ -180,11 +183,18 @@ const getSinglePromotion = catchAsync(async (req: Request, res: Response) => {
   const data = await PromotionService.getSinglePromotionFromDB(req.params.id);
   if (!data) throw new ApiError(StatusCodes.NOT_FOUND, "Promotion not found");
 
+  // Customer app (opened from a notification): already in the wallet?
+  const user = req.user as any;
+  const isCustomer = user?.role === USER_ROLES.USER;
+  const buy = isCustomer
+    ? await PromotionService.isPromotionInWallet(user._id, req.params.id)
+    : undefined;
+
   sendResponse(res, {
     statusCode: StatusCodes.OK,
     success: true,
     message: "Promotion retrieved successfully",
-    data: data,
+    data: isCustomer ? { ...(data as any).toObject(), buy } : data,
   });
 });
 

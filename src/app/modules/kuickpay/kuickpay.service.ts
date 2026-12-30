@@ -14,6 +14,7 @@ import {
   verifyReturnSignatureDetailed,
 } from "./kuickpay.util";
 import { logger } from "../../../shared/logger";
+import { notifyMembershipPaid } from "./paymentNotification";
 import {
   calculateUsablePoints,
   grantReferralBonusOnSubscription,
@@ -288,6 +289,14 @@ const activateKuickpayOrder = async (params: {
     (userUpdate as any).$inc = { points: -order.pointsUsed };
   }
   await User.findByIdAndUpdate(order.user, userUpdate);
+
+  // Not awaited: it must not delay or fail the activation
+  void notifyMembershipPaid({
+    orderId,
+    userId: order.user,
+    packageTitle: pkg.title,
+    activeUntil: subscription?.currentPeriodEnd,
+  });
 
   // ---- Referral payout ----------------------------------------------------
   // If this buyer signed up with someone's referral code, that referrer now

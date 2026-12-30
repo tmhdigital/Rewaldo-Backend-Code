@@ -2,7 +2,7 @@ import { Tier } from "./tier.model";
 import { ITier } from "./tier.interface";
 
 import { User } from "../../user/user.model";
-import { Sell } from "../merchantSellManagement/merchantSellManagement.model";
+import { getMerchantCardHolderIds } from "../merchantCustomer/cardHolders";
 
 import {
   createTier,
@@ -72,22 +72,8 @@ const getMerchantAndCustomersForNotification = async (
     "_id fullName businessName"
   );
 
-  const customerIds = await Sell.find({
-    merchantId: filterId,
-    status: "completed",
-  }).distinct("userId");
-
-  let customerSocketIds: string[] = [];
-
-  if (customerIds?.length) {
-    const customers = await User.find({
-      _id: { $in: customerIds },
-    }).select("_id fullName socketIds");
-
-    customerSocketIds = customers.map((c) =>
-      c._id.toString()
-    );
-  }
+  // Everyone with this merchant's card, also without a purchase yet
+  const customerSocketIds = await getMerchantCardHolderIds(filterId);
 
   return {
     fullUser,
