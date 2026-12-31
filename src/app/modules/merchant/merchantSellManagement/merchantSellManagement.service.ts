@@ -821,9 +821,12 @@ const getPointsHistory = async (
 
     const ratingDoc =
       tx.promotionIds?.length > 0 &&
-      (await RatingService.findRatingByPromotionDigitalCard(
-        tx.promotionIds[0]?.toString() || "",
-        tx.digitalCardId?.toString() || ""
+      merchant?._id &&
+      tx.userId &&
+      (await RatingService.findUserPromotionRating(
+        tx.userId.toString(),
+        merchant._id.toString(),
+        tx.promotionIds[0].toString()
       ));
 
     const ratingValue = ratingDoc ? ratingDoc.rating : 0;
