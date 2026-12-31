@@ -16,8 +16,11 @@ import { logger } from "../../../shared/logger";
 import {
   A_TO_Z_COLLATION,
   A_TO_Z_SORT,
+  NEWEST_SORT,
   findNearestMerchants,
+  findRankedMerchants,
   toGeoPoint,
+  toMerchantSort,
 } from "../../../shared/merchantOrder";
 
 interface IQuery {
@@ -42,11 +45,13 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     ...rest
   } = query;
 
-  // Customers: nearest first when the app sends the phone's location, else
-  // A–Z. Admins keep their own order (newest first / ?sort=).
+  // Customers choose the order (?sort=nearest|az|top|popular|newest; default
+  // nearest, or A–Z without a location). Admins keep their own order (newest
+  // first / ?sort=<field>).
   const isCustomer = user?.role === USER_ROLES.USER;
   const point = isCustomer ? toGeoPoint(lat, lng) : undefined;
-  const aToZ = isCustomer && !point && !rest.sort;
+  const order = isCustomer ? toMerchantSort(rest.sort, !!point) : undefined;
+  if (isCustomer) delete rest.sort;
 
   const userId = user?._id;
   const customerSkip = (Number(customerPage) - 1) * Number(customerLimit);
@@ -67,10 +72,15 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
   if (isCustomer) {
     filter.approveStatus = { $nin: [APPROVE_STATUS.PENDING, APPROVE_STATUS.REJECTED] };
     filter.status = USER_STATUS.ACTIVE;
+    // Favourites before paging: filtering a finished page left short or empty
+    // pages, and the app stopped loading there.
+    if (favorite === "true") {
+      filter._id = { $in: await Favorite.find({ userId }).distinct("merchantId") };
+    }
   }
 
   let baseQuery = User.find(filter);
-  if (aToZ) baseQuery = baseQuery.collation(A_TO_Z_COLLATION);
+  if (order === "az") baseQuery = baseQuery.collation(A_TO_Z_COLLATION);
 
   if (address) {
     baseQuery = baseQuery.find({
@@ -110,7 +120,8 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
   //  QueryBuilder
   const allMerchantsQuery = new QueryBuilder(baseQuery, {
     ...rest,
-    ...(aToZ && { sort: A_TO_Z_SORT }),
+    ...(order === "az" && { sort: A_TO_Z_SORT }),
+    ...(order === "newest" && { sort: NEWEST_SORT }),
     limit,
     page,
   })
@@ -130,16 +141,22 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     .sort()
     .paginate();
 
+  const pageNumber = Number(page) || 1;
+  const pageSize = Number(limit) || 10;
+  const fetchMerchants = async (): Promise<any[]> => {
+    const listFilter = allMerchantsQuery.modelQuery.getFilter();
+    if (order === "nearest" && point) {
+      return (await findNearestMerchants(listFilter, point, pageNumber, pageSize)).rows;
+    }
+    if (order === "top" || order === "popular") {
+      return (await findRankedMerchants(listFilter, order, pageNumber, pageSize)).rows;
+    }
+    return allMerchantsQuery.modelQuery.lean();
+  };
+
   //  Fetch merchants + favorites
   const [allmerchants, pagination, favorites] = await Promise.all([
-    point
-      ? findNearestMerchants(
-          allMerchantsQuery.modelQuery.getFilter(),
-          point,
-          Number(page) || 1,
-          Number(limit) || 10
-        ).then((r) => r.rows)
-      : allMerchantsQuery.modelQuery.lean(),
+    fetchMerchants(),
     allMerchantsQuery.getPaginationInfo(),
     Favorite.find({ userId }).select("merchantId").lean(),
   ]);
