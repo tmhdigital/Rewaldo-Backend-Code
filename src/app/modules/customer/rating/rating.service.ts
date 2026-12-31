@@ -1,5 +1,7 @@
 
+import { StatusCodes } from "http-status-codes";
 import { Types } from "mongoose";
+import ApiError from "../../../../errors/ApiErrors";
 import { DigitalCard } from "../digitalCard/digitalCard.model";
 import { Rating } from "./rating.model";
 
@@ -33,6 +35,15 @@ const createRating = async (
     digitalCardId: new Types.ObjectId(digitalCardId),
     rating,
     comment,
+  }).catch((error: any) => {
+    // Unique index: one rating per user, merchant and promotion
+    if (error?.code === 11000) {
+      throw new ApiError(
+        StatusCodes.CONFLICT,
+        "You have already rated this promotion"
+      );
+    }
+    throw error;
   });
 
   return create;
@@ -64,13 +75,17 @@ const getMerchantAverageRating = async (merchantId: string) => {
   return result[0] || { averageRating: 0, totalRatings: 0 };
 };
 
-const findRatingByPromotionDigitalCard = async (
-  promotionId: string,
-  digitalCardId: string
+// Same fields as the unique index, so a promotion that can no longer be rated
+// is always shown as rated (also when it was rated from another card).
+const findUserPromotionRating = async (
+  userId: string,
+  merchantId: string,
+  promotionId: string
 ) => {
   return Rating.findOne({
+    userId: new Types.ObjectId(userId),
+    merchantId: new Types.ObjectId(merchantId),
     promotionId: new Types.ObjectId(promotionId),
-    digitalCardId: new Types.ObjectId(digitalCardId),
   })
     .select("rating")
     .lean();
@@ -98,6 +113,6 @@ export const RatingService = {
   createRating,
   getMerchantRatings,
   getMerchantAverageRating,
-  findRatingByPromotionDigitalCard,
+  findUserPromotionRating,
   findRatingsByMerchantAndUsers,
 };
