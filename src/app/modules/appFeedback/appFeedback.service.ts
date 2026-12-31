@@ -100,6 +100,11 @@ const buildFilter = (query: Record<string, unknown>) => {
     filter.rating = rating;
   }
 
+  // Guest mode: "guest" = feedback from people without an account
+  const source = str(query.source);
+  if (source === "guest") filter.isGuest = true;
+  else if (source === "member") filter.isGuest = { $ne: true };
+
   const range = buildCreatedAtRange(str(query.from), str(query.to));
   if (Object.keys(range).length) filter.createdAt = range;
 

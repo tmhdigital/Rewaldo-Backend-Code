@@ -1,7 +1,7 @@
 // Guest mode (browse without an account).
-// Read-only data for guests. Member endpoints are NOT touched; these queries
-// return only public merchant/promotion fields (no emails, phones, customers,
-// revenue or wallet data).
+// Browsing data plus Contact Us / App Feedback. Member endpoints are NOT
+// touched; the queries return only public merchant/promotion fields (no
+// emails, phones, customers, revenue or wallet data).
 import { StatusCodes } from "http-status-codes";
 import ApiError from "../../../errors/ApiErrors";
 import { APPROVE_STATUS, USER_ROLES, USER_STATUS } from "../../../enums/user";
@@ -12,11 +12,17 @@ import {
   PromotionService,
 } from "../merchant/promotionMerchant/promotionMerchant.service";
 import { Rating } from "../customer/rating/rating.model";
-import { cacheGet, cacheSet } from "../../../utils/cache.util";
+import { ContactService } from "../contactUs/contactUs.service";
+import { AppFeedback } from "../appFeedback/appFeedback.model";
+import { cacheDel, cacheGet, cacheSet } from "../../../utils/cache.util";
 import { isValidPromotion } from "../../../shared/promotion/promotionFilter.util";
+import {
+  A_TO_Z_COLLATION,
+  A_TO_Z_SORT,
+  findNearestMerchants,
+  toGeoPoint,
+} from "../../../shared/merchantOrder";
 
-const DEFAULT_RADIUS_KM = 25;
-const MAX_RADIUS_KM = 100;
 const MAX_LIMIT = 50;
 // Category screen: one page at a time (was the whole category at once).
 const CATEGORY_DEFAULT_LIMIT = 20;
@@ -52,12 +58,6 @@ const str = (v: unknown, max = 100) => {
 const toInt = (v: unknown, fallback: number, min: number, max: number) => {
   const n = Number(v);
   return Number.isInteger(n) ? Math.min(Math.max(n, min), max) : fallback;
-};
-
-const toCoord = (v: unknown, limit: number) => {
-  if (v === undefined || v === null || v === "") return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) && Math.abs(n) <= limit ? n : undefined;
 };
 
 const today = () => {
@@ -152,15 +152,14 @@ const ratingsFor = async (field: "merchantId" | "promotionId", ids: unknown[]) =
   );
 };
 
-/* ================= MERCHANTS (A–Z, no distance) ================= */
+/* ================= MERCHANTS (all of them: nearest first, or A–Z) ================= */
 const getMerchants = async (query: Record<string, unknown>) => {
   const page = toInt(query.page, 1, 1, MAX_PAGE);
   const limit = toInt(query.limit, 10, 1, MAX_LIMIT);
   const searchTerm = str(query.searchTerm);
   const service = str(query.service);
-  const lat = toCoord(query.lat, 90);
-  const lng = toCoord(query.lng, 180);
-  const radius = toInt(query.radius, DEFAULT_RADIUS_KM, 1, MAX_RADIUS_KM);
+  // Phone location sent -> nearest first with distance. Not sent -> A–Z.
+  const point = toGeoPoint(query.lat, query.lng);
 
   const base: Record<string, unknown> = { ...LIVE_MERCHANT_FILTER };
   if (service) {
@@ -178,37 +177,28 @@ const getMerchants = async (query: Record<string, unknown>) => {
     ];
   }
 
-  const run = async (filter: Record<string, unknown>) => {
+  let result: { rows: any[]; total: number };
+  if (point) {
+    result = await findNearestMerchants(
+      base,
+      point,
+      page,
+      limit,
+      MERCHANT_PUBLIC_FIELDS
+    );
+  } else {
     const [rows, total] = await Promise.all([
-      User.find(filter)
+      User.find(base)
         .select(MERCHANT_PUBLIC_FIELDS)
-        .collation({ locale: "en", strength: 2 })
-        .sort({ businessName: 1, _id: 1 })
+        .collation(A_TO_Z_COLLATION)
+        .sort(A_TO_Z_SORT)
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
-      User.countDocuments(filter),
+      User.countDocuments(base),
     ]);
-    return { rows, total };
-  };
-
-  // Location allowed -> merchants within the radius (MongoDB geo query,
-  // no Google API). Nothing nearby -> fall back to all merchants, A–Z.
-  let nearbyApplied = false;
-  let result: { rows: any[]; total: number } | null = null;
-  if (lat !== undefined && lng !== undefined) {
-    const nearbyFilter = {
-      ...base,
-      location: { $geoWithin: { $centerSphere: [[lng, lat], radius / 6378.1] } },
-    };
-    // Check first (cheap, geo index) so the fallback does not run the
-    // full list query twice when nothing is nearby.
-    if (await User.exists(nearbyFilter)) {
-      result = await run(nearbyFilter);
-      nearbyApplied = true;
-    }
+    result = { rows, total };
   }
-  if (!result) result = await run(base);
 
   const ratings = await ratingsFor(
     "merchantId",
@@ -222,7 +212,7 @@ const getMerchants = async (query: Record<string, unknown>) => {
 
   return {
     data,
-    nearbyApplied,
+    sortedBy: point ? "nearest" : "a-z",
     pagination: {
       page,
       limit,
@@ -367,6 +357,35 @@ const getPromotionById = async (id: string) => {
   return shaped;
 };
 
+/* ================= CONTACT US ================= */
+const createContact = async (payload: {
+  name: string;
+  email: string;
+  subject: string;
+  message?: string;
+}) => {
+  const saved = await ContactService.createContact({ ...payload, isGuest: true });
+  return { _id: saved._id };
+};
+
+/* ================= APP FEEDBACK ================= */
+const createFeedback = async (payload: Record<string, any>) => {
+  const created = await AppFeedback.create({
+    isGuest: true,
+    guestName: payload.guestName,
+    guestEmail: payload.guestEmail,
+    rating: payload.rating,
+    category: payload.category,
+    comment: payload.comment,
+    appVersion: payload.appVersion,
+    platform: payload.platform,
+    deviceModel: payload.deviceModel,
+  });
+  // Same summary cache key the admin list uses (appFeedback.service.ts).
+  await cacheDel("app-feedback:summary");
+  return { _id: created._id };
+};
+
 export const GuestService = {
   getMerchants,
   getPopularMerchants,
@@ -374,4 +393,6 @@ export const GuestService = {
   getPromotions,
   getPromotionsByCategory,
   getPromotionById,
+  createContact,
+  createFeedback,
 };

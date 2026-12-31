@@ -234,7 +234,8 @@ app.use((req: Request, res: Response, next) => {
     logger.info("HTTP Request", {
       worker: process.pid,
       method: req.method,
-      url: req.originalUrl,
+      // Exact phone location is never written to the logs
+      url: req.originalUrl.replace(/([?&](?:lat|lng)=)[^&]*/gi, "$1***"),
       status: res.statusCode,
       durationMs: Date.now() - start,
     });

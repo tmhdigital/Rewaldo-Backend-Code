@@ -13,6 +13,12 @@ import { Rating } from "../customer/rating/rating.model";
 import { pushToUsers } from "../../../helpers/pushHelper";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { logger } from "../../../shared/logger";
+import {
+  A_TO_Z_COLLATION,
+  A_TO_Z_SORT,
+  findNearestMerchants,
+  toGeoPoint,
+} from "../../../shared/merchantOrder";
 
 interface IQuery {
   lat?: number;
@@ -31,8 +37,16 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     page = 1,
     customerPage = 1,
     customerLimit = 500,
+    lat,
+    lng,
     ...rest
   } = query;
+
+  // Customers: nearest first when the app sends the phone's location, else
+  // A–Z. Admins keep their own order (newest first / ?sort=).
+  const isCustomer = user?.role === USER_ROLES.USER;
+  const point = isCustomer ? toGeoPoint(lat, lng) : undefined;
+  const aToZ = isCustomer && !point && !rest.sort;
 
   const userId = user?._id;
   const customerSkip = (Number(customerPage) - 1) * Number(customerLimit);
@@ -50,12 +64,13 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
 
   // Customers only see live merchants; admins still see pending ones to approve.
   // Admin-created merchants have no approveStatus, so exclude pending/rejected instead of requiring approved.
-  if (user?.role === USER_ROLES.USER) {
+  if (isCustomer) {
     filter.approveStatus = { $nin: [APPROVE_STATUS.PENDING, APPROVE_STATUS.REJECTED] };
     filter.status = USER_STATUS.ACTIVE;
   }
 
   let baseQuery = User.find(filter);
+  if (aToZ) baseQuery = baseQuery.collation(A_TO_Z_COLLATION);
 
   if (address) {
     baseQuery = baseQuery.find({
@@ -75,12 +90,16 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     logger.warn("No service filter applied");
   }
 
-  if (userLocation && radius) {
+  // Same start point as the distance shown on the cards
+  const radiusCenter = point
+    ? [point.lng, point.lat]
+    : userLocation?.coordinates;
+  if (radiusCenter && radius) {
     baseQuery = baseQuery.find({
       location: {
         $geoWithin: {
           $centerSphere: [
-            userLocation.coordinates,
+            radiusCenter,
             Number(radius) / 6378.1,
           ],
         },
@@ -91,6 +110,7 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
   //  QueryBuilder
   const allMerchantsQuery = new QueryBuilder(baseQuery, {
     ...rest,
+    ...(aToZ && { sort: A_TO_Z_SORT }),
     limit,
     page,
   })
@@ -112,7 +132,14 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
 
   //  Fetch merchants + favorites
   const [allmerchants, pagination, favorites] = await Promise.all([
-    allMerchantsQuery.modelQuery.lean(),
+    point
+      ? findNearestMerchants(
+          allMerchantsQuery.modelQuery.getFilter(),
+          point,
+          Number(page) || 1,
+          Number(limit) || 10
+        ).then((r) => r.rows)
+      : allMerchantsQuery.modelQuery.lean(),
     allMerchantsQuery.getPaginationInfo(),
     Favorite.find({ userId }).select("merchantId").lean(),
   ]);

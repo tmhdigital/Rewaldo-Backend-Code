@@ -20,7 +20,10 @@ export enum FEEDBACK_PLATFORM {
 }
 
 export interface IAppFeedback {
-  userId: Types.ObjectId;
+  userId?: Types.ObjectId;
+  isGuest?: boolean;
+  guestName?: string;
+  guestEmail?: string;
   rating: number;
   category: FEEDBACK_CATEGORY;
   comment?: string;
