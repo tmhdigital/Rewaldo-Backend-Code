@@ -241,6 +241,10 @@ const getUserAddedPromotions = async (
               promotion: "$promotion",
               merchantBusinessName: "$merchant.businessName",
               merchantWebsite: "$merchant.website",
+              // Reward (QR) page: merchant logo and short address
+              merchantProfile: "$merchant.profile",
+              merchantDisplayAddress: "$merchant.displayAddress",
+              merchantCity: "$merchant.city",
             },
           },
         ],
