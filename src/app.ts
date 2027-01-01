@@ -16,6 +16,7 @@ import cookieParser from "cookie-parser";
 // Subscription Routes import
 import handleStripeWebhook from "./helpers/handleStripeWebhook";
 import { logger } from "./shared/logger";
+import { maskLocation } from "./shared/maskLocation";
 import router from "./app/routes";
 import config from "./config";
 
@@ -210,7 +211,8 @@ app.use((req: Request, res: Response, next) => {
     logger.info("HTTP Request", {
       worker: process.pid,
       method: req.method,
-      url: req.originalUrl,
+      // Exact phone location is never written to the logs
+      url: maskLocation(req.originalUrl),
       status: res.statusCode,
       durationMs: Date.now() - start,
     });

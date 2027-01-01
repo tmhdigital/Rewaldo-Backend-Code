@@ -2,7 +2,10 @@ import { Request, Response } from "express"
 import morgan from "morgan"
 import config from '../config';
 import { errorLogger, logger } from './logger';
+import { maskLocation } from './maskLocation';
 
+// Exact phone location is never written to the logs
+morgan.token('url', (req: Request) => maskLocation(req.originalUrl || req.url));
 morgan.token('message', (req: Request, res: Response) => res?.locals.errorMessage || '');
 
 const getIpFormat = () =>config.node_env === 'development' ? ':remote-addr - ' : '';

@@ -11,6 +11,15 @@ import { Rating } from "../customer/rating/rating.model";
 import { sendPushNotification } from "../../../helpers/sendPushNotification";
 import { Sell } from "../merchant/merchantSellManagement/merchantSellManagement.model";
 import { logger } from "../../../shared/logger";
+import {
+  A_TO_Z_COLLATION,
+  A_TO_Z_SORT,
+  NEWEST_SORT,
+  findNearestMerchants,
+  findRankedMerchants,
+  toGeoPoint,
+  toMerchantSort,
+} from "../../../shared/merchantOrder";
 
 interface IQuery {
   lat?: number;
@@ -29,8 +38,18 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     page = 1,
     customerPage = 1,
     customerLimit = 500,
+    lat,
+    lng,
     ...rest
   } = query;
+
+  // Customers choose the order (?sort=nearest|az|top|popular|newest; default
+  // nearest, or A–Z without a location). Admins keep their own order (newest
+  // first / ?sort=<field>).
+  const isCustomer = user?.role === USER_ROLES.USER;
+  const point = isCustomer ? toGeoPoint(lat, lng) : undefined;
+  const order = isCustomer ? toMerchantSort(rest.sort, !!point) : undefined;
+  if (isCustomer) delete rest.sort;
 
   const userId = user?._id;
   const customerSkip = (Number(customerPage) - 1) * Number(customerLimit);
@@ -48,12 +67,18 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
 
   // Customers only see live merchants; admins still see pending ones to approve.
   // Admin-created merchants have no approveStatus, so exclude pending/rejected instead of requiring approved.
-  if (user?.role === USER_ROLES.USER) {
+  if (isCustomer) {
     filter.approveStatus = { $nin: [APPROVE_STATUS.PENDING, APPROVE_STATUS.REJECTED] };
     filter.status = USER_STATUS.ACTIVE;
+    // Favourites before paging: filtering a finished page left short or empty
+    // pages, and the app stopped loading there.
+    if (favorite === "true") {
+      filter._id = { $in: await Favorite.find({ userId }).distinct("merchantId") };
+    }
   }
 
   let baseQuery = User.find(filter);
+  if (order === "az") baseQuery = baseQuery.collation(A_TO_Z_COLLATION);
 
   if (address) {
     baseQuery = baseQuery.find({
@@ -73,12 +98,16 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     logger.warn("No service filter applied");
   }
 
-  if (userLocation && radius) {
+  // Same start point as the nearest-first order
+  const radiusCenter = point
+    ? [point.lng, point.lat]
+    : userLocation?.coordinates;
+  if (radiusCenter && radius) {
     baseQuery = baseQuery.find({
       location: {
         $geoWithin: {
           $centerSphere: [
-            userLocation.coordinates,
+            radiusCenter,
             Number(radius) / 6378.1,
           ],
         },
@@ -89,6 +118,8 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
   //  QueryBuilder
   const allMerchantsQuery = new QueryBuilder(baseQuery, {
     ...rest,
+    ...(order === "az" && { sort: A_TO_Z_SORT }),
+    ...(order === "newest" && { sort: NEWEST_SORT }),
     limit,
     page,
   })
@@ -108,9 +139,22 @@ const getAllMerchants = async (query: Record<string, unknown>, user: any) => {
     .sort()
     .paginate();
 
+  const pageNumber = Number(page) || 1;
+  const pageSize = Number(limit) || 10;
+  const fetchMerchants = async (): Promise<any[]> => {
+    const listFilter = allMerchantsQuery.modelQuery.getFilter();
+    if (order === "nearest" && point) {
+      return (await findNearestMerchants(listFilter, point, pageNumber, pageSize)).rows;
+    }
+    if (order === "top" || order === "popular") {
+      return (await findRankedMerchants(listFilter, order, pageNumber, pageSize)).rows;
+    }
+    return allMerchantsQuery.modelQuery.lean();
+  };
+
   //  Fetch merchants + favorites
   const [allmerchants, pagination, favorites] = await Promise.all([
-    allMerchantsQuery.modelQuery.lean(),
+    fetchMerchants(),
     allMerchantsQuery.getPaginationInfo(),
     Favorite.find({ userId }).select("merchantId").lean(),
   ]);

@@ -64,6 +64,17 @@ const buildActivePromoDbFilter = (userSegment: string) => {
   };
 };
 
+/**
+ * Guest (no account) = a NEW customer: after sign-up every customer starts
+ * as "new_customer" for every merchant (digitalCard.service). So a guest sees
+ * "all_customer" + "new_customer" promotions: exactly what they can save to
+ * the wallet after signing up. Returning / loyal / VIP stay hidden.
+ */
+export const GUEST_PROMO_SEGMENT = "new_customer";
+
+/** guest: no userId; use [GUEST_PROMO_SEGMENT] instead of "all_customer". */
+type PromoVisibilityOptions = { guest?: boolean };
+
 /* ================= CREATE ================= */
 const createPromotionToDB = async (payload: any) => {
   if (!payload.merchantId) {
@@ -150,7 +161,11 @@ const getAllPromotionsOfAMerchant = async (merchantId: string, query: any) => {
 };
 
 /* ================= MERCHANT DETAILS ================= */
-const getDetailsOfMerchant = async (merchantId: string, userId?: string) => {
+const getDetailsOfMerchant = async (
+  merchantId: string,
+  userId?: string,
+  opts?: PromoVisibilityOptions
+) => {
   // Merchant profile + (optional) user validity fetched in parallel.
   const [merchant, user] = await Promise.all([
     User.findById(merchantId)
@@ -164,7 +179,7 @@ const getDetailsOfMerchant = async (merchantId: string, userId?: string) => {
     throw new ApiError(StatusCodes.NOT_FOUND, "Merchant not found");
   }
 
-  let userSegment = "all_customer";
+  let userSegment = opts?.guest ? GUEST_PROMO_SEGMENT : "all_customer";
   let digitalCard = null;
 
   if (userId && (user as any)?.status === "active") {

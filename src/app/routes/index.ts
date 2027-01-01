@@ -32,6 +32,7 @@ import { MerchantUserManagement } from "../modules/merchantUserManagement/mercha
 
 import { DisclaimerRoutes } from "../modules/disclaimer/disclaimer.route";
 import { TransactionRoute } from "../modules/transactionHistory/transaction.routes";
+import { GuestRoutes } from "../modules/guest/guest.routes";
 
 
 const router = express.Router();
@@ -46,6 +47,7 @@ const apiRoutes = [
   { path: "/contact", route: contactUsRoutes },
   { path: "/disclaimers", route: DisclaimerRoutes },
   { path: "/favorite", route: FavoriteRoutes },
+  { path: "/guest", route: GuestRoutes },
 
   { path: "/history", route: TransactionRoute },
   { path: "/kuickpay", route: KuickpayRoutes },
